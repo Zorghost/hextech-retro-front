@@ -7,6 +7,9 @@ import { MagnifyingGlassIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import { getGameThumbnailUrl } from "@/lib/assetUrls"
 
 const isProxyImageSource = (process.env.NEXT_PUBLIC_IMAGE_SOURCE ?? "").toLowerCase() === "proxy";
+const MIN_LIVE_SEARCH_LENGTH = 2;
+// Waits for a pause in typing before asking the server.
+const LIVE_SEARCH_DEBOUNCE_MS = 300;
 
 function getLiveSearchImageUrl(filename) {
   return filename ? getGameThumbnailUrl(filename) : "/icons/default.svg";
@@ -50,6 +53,10 @@ export default function Search({
   const [liveResults, setLiveResults] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [hasFetched, setHasFetched] = useState(false);
+  // "rate-limited" or "failed" when the live search could not answer. It is kept apart
+  // from an empty result, so the dropdown never claims a game does not exist when the
+  // request simply did not go through.
+  const [fetchError, setFetchError] = useState(null);
   const router = useRouter();
   const containerRef = useRef(null);
   const searchInputId = "site-search";
@@ -88,12 +95,20 @@ export default function Search({
   }, [autocompleteGames, normalizedSearchTerm]);
 
   useEffect(() => {
-    if (!trimmedSearchTerm) {
+    // One character matches too much to be useful and would spend the visitor's live-search
+    // allowance (the API allows 30 requests a minute), so wait for a second character.
+    if (trimmedSearchTerm.length < MIN_LIVE_SEARCH_LENGTH) {
       setLiveResults([]);
       setIsLoading(false);
       setHasFetched(false);
+      setFetchError(null);
       return undefined;
     }
+
+    // Until this term's request answers, show no verdict (no "No results", no error) that
+    // belonged to the previous term.
+    setHasFetched(false);
+    setFetchError(null);
 
     const controller = new AbortController();
     const timeoutId = window.setTimeout(async () => {
@@ -105,12 +120,20 @@ export default function Search({
           cache: "no-store",
         });
 
+        if (response.status === 429) {
+          setLiveResults([]);
+          setFetchError("rate-limited");
+          setHasFetched(true);
+          return;
+        }
+
         if (!response.ok) {
           throw new Error(`Live search failed with status ${response.status}`);
         }
 
         const payload = await response.json();
         setLiveResults(Array.isArray(payload?.results) ? payload.results : []);
+        setFetchError(null);
         setHasFetched(true);
       } catch (error) {
         if (error?.name === "AbortError") {
@@ -119,13 +142,14 @@ export default function Search({
 
         console.error("Live search request failed", error);
         setLiveResults([]);
+        setFetchError("failed");
         setHasFetched(true);
       } finally {
         if (!controller.signal.aborted) {
           setIsLoading(false);
         }
       }
-    }, 180);
+    }, LIVE_SEARCH_DEBOUNCE_MS);
 
     return () => {
       controller.abort();
@@ -165,7 +189,8 @@ export default function Search({
   }, [normalizedSearchTerm, platformChips]);
 
   const visibleTrendingSearches = trendingSearches.slice(0, 6);
-  const showEmptyMessage = Boolean(trimmedSearchTerm) && hasFetched && !isLoading && displayedResults.length === 0;
+  const showFetchError = Boolean(trimmedSearchTerm) && Boolean(fetchError) && !isLoading;
+  const showEmptyMessage = Boolean(trimmedSearchTerm) && hasFetched && !fetchError && !isLoading && displayedResults.length === 0;
   const shouldShowDropdown = isOpen && (
     Boolean(trimmedSearchTerm)
     || visibleTrendingSearches.length > 0
@@ -286,7 +311,7 @@ export default function Search({
           onFocus={() => setIsOpen(true)}
           onKeyDown={handleKeyDown}
           placeholder="Search games or platforms"
-          className="h-10 w-full rounded-xl border border-accent-secondary bg-main/90 pl-10 pr-24 text-sm text-white outline-none transition focus:border-accent md:pr-28"
+          className="h-10 w-full rounded-xl border border-accent-secondary bg-main/90 pl-10 pr-24 text-sm text-white outline-none transition focus:border-accent-light focus-visible:ring-2 focus-visible:ring-accent-light/60 md:pr-28"
           role="combobox"
           aria-expanded={shouldShowDropdown}
           aria-controls={listboxId}
@@ -306,7 +331,7 @@ export default function Search({
         ) : null}
         <button
           type="submit"
-          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg bg-accent px-2.5 py-1.5 text-[11px] font-semibold text-black transition hover:opacity-90 md:px-3 md:text-xs"
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg bg-accent-light px-2.5 py-1.5 text-[11px] font-semibold text-slate-950 transition hover:opacity-90 md:px-3 md:text-xs"
         >
           Search
         </button>
@@ -321,15 +346,21 @@ export default function Search({
               className="flex w-full items-center justify-between gap-3 border-b border-accent-secondary px-4 py-3 text-left transition hover:bg-main"
             >
               <span className="min-w-0 flex-1 text-sm font-medium text-white md:text-base">Search all results for “{trimmedSearchTerm}”</span>
-              <span className="hidden text-xs uppercase tracking-[0.2em] text-accent md:inline">Enter</span>
+              <span className="hidden text-xs uppercase tracking-[0.2em] text-accent-light md:inline">Enter</span>
             </button>
           ) : null}
 
           {trimmedSearchTerm ? (
             <div className="border-b border-accent-secondary px-2 py-2">
               <div className="flex items-center justify-between px-2 pb-2">
-                <p className="text-xs uppercase tracking-[0.2em] text-accent">
-                  {displayedResults.length ? "Live results" : fallbackSuggestions.length ? "Suggested games" : "No matches yet"}
+                <p className="text-xs uppercase tracking-[0.2em] text-accent-light">
+                  {displayedResults.length
+                    ? "Live results"
+                    : fallbackSuggestions.length
+                      ? "Suggested games"
+                      : hasFetched && !fetchError
+                        ? "No matches"
+                        : "Games"}
                 </p>
                 {isLoading ? <p className="text-xs text-white/60">Searching...</p> : null}
               </div>
@@ -358,11 +389,11 @@ export default function Search({
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        {game.categoryTitle ? <p className="text-xs uppercase tracking-[0.2em] text-accent">{game.categoryTitle}</p> : null}
+                        {game.categoryTitle ? <p className="text-xs uppercase tracking-[0.2em] text-accent-light">{game.categoryTitle}</p> : null}
                         <p className="truncate font-medium text-white">{game.title}</p>
                         {game.description ? <p className="truncate text-sm text-white/70">{game.description}</p> : null}
                       </div>
-                      <span className="hidden text-xs text-accent md:inline">Open game</span>
+                      <span className="hidden text-xs text-accent-light md:inline">Open game</span>
                     </button>
                   ))}
                 </div>
@@ -390,12 +421,21 @@ export default function Search({
                         />
                       </div>
                       <span className="min-w-0 flex-1 truncate font-medium text-white">{game.title}</span>
-                      {game.categoryTitle ? <span className="hidden text-xs uppercase tracking-[0.2em] text-accent md:inline">{game.categoryTitle}</span> : null}
-                      <span className="hidden text-xs text-accent md:inline">Open game</span>
+                      {game.categoryTitle ? <span className="hidden text-xs uppercase tracking-[0.2em] text-accent-light md:inline">{game.categoryTitle}</span> : null}
+                      <span className="hidden text-xs text-accent-light md:inline">Open game</span>
                     </button>
                   ))}
                 </div>
               ) : null}
+            </div>
+          ) : null}
+
+          {showFetchError ? (
+            <div className="border-b border-accent-secondary px-4 py-3 text-sm text-amber-100" role="status">
+              {fetchError === "rate-limited"
+                ? "Live search is busy right now. Press Enter to see the full results for "
+                : "Live search could not load. Press Enter to see the full results for "}
+              “{trimmedSearchTerm}”.
             </div>
           ) : null}
 
@@ -409,7 +449,7 @@ export default function Search({
 
           {!trimmedSearchTerm && visibleTrendingSearches.length ? (
             <div className="border-b border-accent-secondary px-4 py-3">
-              <p className="mb-2 text-xs uppercase tracking-[0.2em] text-accent">Trending searches</p>
+              <p className="mb-2 text-xs uppercase tracking-[0.2em] text-accent-light">Recently added</p>
               <div className="flex flex-wrap gap-2">
                 {visibleTrendingSearches.map((term) => (
                   <SearchChip key={term} onClick={() => commitSearch(term)}>
@@ -422,7 +462,7 @@ export default function Search({
 
           {platformMatches.length ? (
             <div className="px-4 py-3">
-              <p className="mb-2 text-xs uppercase tracking-[0.2em] text-accent">Platform chips</p>
+              <p className="mb-2 text-xs uppercase tracking-[0.2em] text-accent-light">Platforms</p>
               <div className="flex flex-wrap gap-2">
                 {platformMatches.map((platform) => (
                   <SearchChip

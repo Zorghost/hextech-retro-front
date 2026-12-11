@@ -17,13 +17,13 @@ export default function GameCategory({category}) {
         <h2 className="font-display mb-4 items-center">{category.title}</h2>
         {categoryHref ? (
           <Link href={categoryHref} className="text-sm font-medium hover:underline underline-offset-4">
-          View All <ChevronRightIcon className="h-4 w-4 inline-block text-accent"/>
+          View All <ChevronRightIcon className="h-4 w-4 inline-block text-accent-light"/>
           </Link>
         ) : null}
       </div>
 
       {games.length === 0 ? (
-        <p className="text-sm text-accent">No games yet.</p>
+        <p className="text-sm text-accent-light">No games yet.</p>
       ) : (
       <div className="grid grid-cols-3 gap-4 sm:grid-cols-4 md:grid-cols-6">
         {games.map((game) => (

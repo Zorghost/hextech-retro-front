@@ -18,10 +18,10 @@ export async function generateMetadata({ searchParams }) {
   const description = query
     ? buildMetaDescription(
         `Search Retro Hextech for ${query} game matches.`,
-        ["Browse related platforms, trending picks, and quick starts."]
+        ["Browse related platforms, recently added games, and quick starts."]
       )
     : buildMetaDescription(
-        "Search Retro Hextech by game title or platform and discover related retro games, trending searches, and quick starts.",
+        "Search Retro Hextech by game title or platform and discover related retro games, recently added titles, and quick starts.",
         ["Jump straight into browser-playable titles."]
       );
 
@@ -167,7 +167,7 @@ export default async function Page(req) {
         </h1>
         {!safeQuery ? (
           <p className="mt-2 max-w-2xl text-sm text-slate-300 md:text-base">
-            Start with a title to jump straight into results, or use the trending searches and platform chips below to explore.
+            Start with a title to jump straight into results, or explore recently added games and platforms below.
           </p>
         ) : null}
       </div>
@@ -176,7 +176,7 @@ export default async function Page(req) {
         <>
           <EmptyState
             title="Start with a title or jump into a lane"
-            description="Search works best when you begin with a game title. If you are still exploring, use the trending searches, platform chips, or quick starts below."
+            description="Search works best when you begin with a game title. If you are still exploring, try a recently added game, a platform, or a quick start below."
             action={
               <Link
                 href="/category"
@@ -188,7 +188,7 @@ export default async function Page(req) {
           />
 
           {discoveryData.trendingSearches.length ? (
-            <DiscoverySection title="Trending searches">
+            <DiscoverySection title="Recently added games">
               <div className="flex flex-wrap gap-2">
                 {discoveryData.trendingSearches.map((term) => (
                   <SearchChipLink key={term} href={`/search?q=${encodeURIComponent(term)}`}>
@@ -228,7 +228,7 @@ export default async function Page(req) {
           </div>
           <EmptyState
             title="No results"
-            description="Search suggestions are based on recent titles and trending queries. Try a broader term or pick one of the related options below."
+            description="Suggestions below are based on recently added titles. Try a broader term or pick one of the related options below."
             action={
               <div className="flex flex-wrap gap-3">
                 <Link

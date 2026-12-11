@@ -1,4 +1,5 @@
-import HeroSlider from "@/components/Sliders/HeroSlider";
+import Hero from "@/components/Hero";
+import ContinuePlaying from "@/components/ContinuePlaying";
 import CategorySlider from "@/components/Sliders/CategorySlider";
 import GameCategory from "@/components/GameCategory";
 import ThemeCard from "@/components/ui/ThemeCard";
@@ -36,7 +37,7 @@ function dedupeRail(section, excludedIds) {
 export default async function Home() {
   const siteUrl = getSiteUrl();
   const {
-    categories: allCategoreis,
+    categories,
     discover: discoverSection,
     recentlyAdded: recentlyAddedSection,
     popularThisWeek: popularThisWeekSection,
@@ -63,22 +64,18 @@ export default async function Home() {
     },
   };
 
+  // Games come first: the hero is compact, a returning visitor's own games follow it,
+  // and the introduction text sits at the end of the page.
   return (
     <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdStringify(websiteJsonLd) }}
       />
-      <HeroSlider />
-      <ThemeCard surfaceClassName="bg-main/60" className="mb-6" title="Play Classic Retro Games Online" titleClassName="md:text-xl">
-        <p className="text-sm text-slate-300 md:text-base">
-          Retro Hextech is a browser-based retro gaming library with playable classics across SNES, Nintendo 64,
-          Sega Mega Drive, Atari, and more. Discover fan favorites, browse by platform, and launch games instantly
-          with no download.
-        </p>
-      </ThemeCard>
-      <CategorySlider categories={allCategoreis} />
+      <Hero />
+      <ContinuePlaying />
       {recentlyAdded?.games?.length ? <GameCategory category={recentlyAdded} /> : null}
+      <CategorySlider categories={categories} />
       {popularThisWeek?.games?.length ? <GameCategory category={popularThisWeek} /> : null}
       {platformSpotlights.length ? (
         <section className="mb-6">
@@ -92,7 +89,13 @@ export default async function Home() {
       ) : null}
       {editorPicks?.games?.length ? <GameCategory category={editorPicks} /> : null}
       {discover?.games?.length ? <GameCategory category={discover} /> : null}
-
+      <ThemeCard surfaceClassName="bg-main/60" className="mt-6" title="Play Classic Retro Games Online" titleClassName="md:text-xl">
+        <p className="text-sm text-slate-300 md:text-base">
+          Retro Hextech is a browser-based retro gaming library with playable classics across SNES, Nintendo 64,
+          Sega Mega Drive, Atari, and more. Discover fan favorites, browse by platform, and launch games instantly
+          with no download.
+        </p>
+      </ThemeCard>
     </>
   );
 }

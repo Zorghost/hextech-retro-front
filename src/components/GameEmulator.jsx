@@ -1,6 +1,8 @@
 'use client'
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowsPointingOutIcon } from "@heroicons/react/24/outline";
 import { PLAYER_MESSAGE_SOURCE } from "@/features/game/player";
+import { recordRecentlyPlayed } from "@/features/game/recentlyPlayed";
 
 // Time for the player page and the EmulatorJS loader script to arrive.
 const PLAYER_LOAD_TIMEOUT_MS = 30000;
@@ -32,18 +34,35 @@ function detectLegacyBrowser() {
   return /MSIE|Trident|SamsungBrowser/i.test(ua) || !window?.matchMedia?.("(prefers-reduced-motion: no-preference)");
 }
 
+// Element fullscreen is missing on iPhone Safari (only <video> can go fullscreen there), so
+// the button is only shown where the browser reports support.
+function detectFullscreenSupport() {
+  if (typeof document === "undefined") {
+    return false;
+  }
+
+  return Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+}
+
 // The emulator runs inside an iframe (see src/app/play/[slug]/route.js). When this component
 // unmounts or the game changes, the iframe is removed and the browser tears down the whole
 // emulator with it.
-export default function GameEmulator({ playerSrc, title, hasRom }) {
+//
+// recentGame ({ id, slug, title, image, categoryTitle }) is added to the visitor's
+// "Continue playing" history once the emulator is ready. Leave it out to record nothing.
+export default function GameEmulator({ playerSrc, title, hasRom, recentGame = null }) {
   const [status, setStatus] = useState(hasRom ? "loading" : "error");
   const [errorMessage, setErrorMessage] = useState(hasRom ? "" : MISSING_ROM_MESSAGE);
   const [isMobile, setIsMobile] = useState(false);
   const [isLegacyBrowser, setIsLegacyBrowser] = useState(false);
+  const [canFullscreen, setCanFullscreen] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const iframeRef = useRef(null);
   const timeoutRef = useRef(null);
   const statusRef = useRef(status);
+  const recentGameRef = useRef(recentGame);
+
+  recentGameRef.current = recentGame;
 
   const clearTimeoutRef = useCallback(() => {
     if (timeoutRef.current) {
@@ -71,6 +90,7 @@ export default function GameEmulator({ playerSrc, title, hasRom }) {
   useEffect(() => {
     setIsMobile(detectMobileEnvironment());
     setIsLegacyBrowser(detectLegacyBrowser());
+    setCanFullscreen(detectFullscreenSupport());
   }, []);
 
   useEffect(() => {
@@ -97,6 +117,8 @@ export default function GameEmulator({ playerSrc, title, hasRom }) {
         clearTimeoutRef();
         statusRef.current = "ready";
         setStatus("ready");
+        // Only games that actually started go into "Continue playing".
+        recordRecentlyPlayed(recentGameRef.current);
       } else if (event.data.type === "error") {
         fail(SCRIPT_ERROR_MESSAGE);
       }
@@ -127,15 +149,40 @@ export default function GameEmulator({ playerSrc, title, hasRom }) {
     setRetryKey((currentKey) => currentKey + 1);
   };
 
+  // Fullscreens the iframe itself: the browser then sizes it to the whole screen and
+  // EmulatorJS scales the game to fit. Esc (or the browser's own control) exits.
+  const handleFullscreen = async () => {
+    const frame = iframeRef.current;
+    if (!frame) return;
+
+    try {
+      if (frame.requestFullscreen) {
+        await frame.requestFullscreen();
+      } else if (frame.webkitRequestFullscreen) {
+        frame.webkitRequestFullscreen();
+      }
+    } catch {
+      // The browser refused (e.g. a permissions policy): the game keeps playing inline.
+    }
+
+    // Hand keyboard focus to the game so controls work straight away.
+    try {
+      frame.contentWindow?.focus();
+    } catch {
+      // Nothing to focus.
+    }
+  };
+
   const showWarning = isMobile || isLegacyBrowser;
+  const showToolbar = hasRom && Boolean(playerSrc) && canFullscreen;
 
   return (
-    <div className="bg-main flex justify-center rounded-xl">
-      <div className="relative w-full max-w-[640px] overflow-hidden rounded-xl border border-accent-secondary bg-primary/70" style={{ height: "480px" }}>
+    <div className="space-y-3">
+      <div className="game-player-frame relative mx-auto overflow-hidden rounded-xl border border-accent-secondary bg-main">
         {status === "loading" && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm">
-            <div className="flex flex-col items-center gap-3 text-center text-slate-200">
-              <div className="h-12 w-12 animate-spin rounded-full border-4 border-accent-secondary border-t-accent" aria-label="Loading emulator" />
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm" role="status">
+            <div className="flex flex-col items-center gap-3 p-4 text-center text-slate-200">
+              <div className="h-12 w-12 animate-spin rounded-full border-4 border-accent-secondary border-t-accent-light" aria-hidden="true" />
               <div className="space-y-1">
                 <p className="text-base font-medium text-slate-100">Loading emulator…</p>
                 <p className="text-sm text-slate-300">Preparing your game and controller mapping.</p>
@@ -145,7 +192,7 @@ export default function GameEmulator({ playerSrc, title, hasRom }) {
         )}
 
         {status === "error" && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-950/90 p-6 text-center">
+          <div className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-slate-950/90 p-6 text-center" role="alert">
             <div className="max-w-md space-y-4">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-500/10 text-red-300">
                 <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -161,7 +208,7 @@ export default function GameEmulator({ playerSrc, title, hasRom }) {
                   <button
                     type="button"
                     onClick={handleRetry}
-                    className="inline-flex items-center justify-center rounded-full border border-accent bg-accent-secondary px-4 py-2 text-sm font-medium text-white transition hover:border-accent hover:bg-primary"
+                    className="inline-flex items-center justify-center rounded-full border border-accent bg-accent-secondary px-4 py-2 text-sm font-medium text-white transition hover:border-accent-light hover:bg-primary"
                   >
                     Retry load
                   </button>
@@ -172,7 +219,7 @@ export default function GameEmulator({ playerSrc, title, hasRom }) {
         )}
 
         {showWarning && !errorMessage && status !== "ready" && (
-          <div className="absolute right-3 top-3 z-10 max-w-[220px] rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-left text-[11px] leading-5 text-amber-100">
+          <div className="absolute right-3 top-3 z-30 max-w-[220px] rounded-lg border border-amber-500/40 bg-amber-950/80 px-3 py-2 text-left text-[11px] leading-5 text-amber-100">
             {isMobile
               ? "Touch controls appear automatically on mobile. Rotate to landscape for the best experience."
               : "Some older browsers may have trouble with emulator audio and input. Try a modern Chromium or Safari build."}
@@ -196,6 +243,21 @@ export default function GameEmulator({ playerSrc, title, hasRom }) {
           ) : null}
         </div>
       </div>
+
+      {showToolbar ? (
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <button
+            type="button"
+            onClick={handleFullscreen}
+            disabled={status !== "ready"}
+            className="inline-flex items-center gap-2 rounded-xl border border-accent bg-accent-secondary px-4 py-2 text-sm font-medium text-slate-50 transition hover:border-accent-light hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <ArrowsPointingOutIcon className="h-5 w-5 text-accent-light" aria-hidden="true" />
+            Fullscreen
+          </button>
+          <span className="text-xs text-slate-400">Press Esc to exit fullscreen.</span>
+        </div>
+      ) : null}
     </div>
   );
 }

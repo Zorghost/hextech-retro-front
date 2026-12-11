@@ -15,9 +15,9 @@ export default function Breadcrumbs({ items = [], className = "" }) {
 
           return (
             <li key={`${item.label}-${index}`} className="flex items-center gap-2">
-              {index > 0 ? <span className="text-accent/70">/</span> : null}
+              {index > 0 ? <span className="text-accent-light/70">/</span> : null}
               {item.href && !isLast ? (
-                <Link href={item.href} className="transition hover:text-accent">
+                <Link href={item.href} className="transition hover:text-accent-light">
                   {item.label}
                 </Link>
               ) : (

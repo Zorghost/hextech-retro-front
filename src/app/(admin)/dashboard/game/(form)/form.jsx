@@ -366,7 +366,7 @@ export default function GameForm({categories, game}) {
           )}
 
           <div className="mb-4">
-            <p className="block mb-2 text-xs text-accent uppercase">
+            <p className="block mb-2 text-xs text-accent-light uppercase">
               Upload Thumbnail
             </p>
 
@@ -394,7 +394,7 @@ export default function GameForm({categories, game}) {
 
 
           <div className="mb-4">
-            <p className="block mb-2 text-xs text-accent uppercase">
+            <p className="block mb-2 text-xs text-accent-light uppercase">
               Upload Game
             </p>
 
@@ -425,7 +425,7 @@ export default function GameForm({categories, game}) {
 
         <div className="w-full">
           <div>
-            <label htmlFor="title" className="block mb-2 text-xs text-accent uppercase">
+            <label htmlFor="title" className="block mb-2 text-xs text-accent-light uppercase">
               Title
             </label>
             <input
@@ -440,7 +440,7 @@ export default function GameForm({categories, game}) {
           </div>
 
           <div>
-            <label htmlFor="slug" className="block mb-2 text-xs text-accent uppercase">
+            <label htmlFor="slug" className="block mb-2 text-xs text-accent-light uppercase">
               Slug
             </label>
             <input
@@ -455,7 +455,7 @@ export default function GameForm({categories, game}) {
           </div>
 
           <div>
-            <label htmlFor="description" className="block mb-2 text-xs text-accent uppercase">
+            <label htmlFor="description" className="block mb-2 text-xs text-accent-light uppercase">
               Description
             </label>
             <textarea
@@ -472,7 +472,7 @@ export default function GameForm({categories, game}) {
           </div>
 
           <div>
-            <label htmlFor="category" className="block mb-2 text-xs text-accent uppercase">
+            <label htmlFor="category" className="block mb-2 text-xs text-accent-light uppercase">
               Category
             </label>
             <select
@@ -494,7 +494,7 @@ export default function GameForm({categories, game}) {
           </div>
 
           <div className="mb-4">
-            <p className="block mb-2 text-xs text-accent uppercase">
+            <p className="block mb-2 text-xs text-accent-light uppercase">
               Published
             </p>
 
@@ -541,7 +541,7 @@ export default function GameForm({categories, game}) {
                   style={{ width: `${uploadProgress}%` }}
                 />
               </div>
-              <p className="mt-2 text-xs text-accent">Upload progress: {uploadProgress}%</p>
+              <p className="mt-2 text-xs text-accent-light">Upload progress: {uploadProgress}%</p>
             </div>
           )}
         </div>

@@ -4,9 +4,12 @@ import SideBarNav from "@/components/SideBarNav"
 export default async function SideBar() {
   const categoryMenu = await getCachedCategoryMenu();
 
+  // Sticky, with its own scrolling, so the menu stays reachable on long pages.
   return (
-    <aside className="w-64 p-4 hidden lg:flex flex-col">
-      <SideBarNav categoryMenu={categoryMenu} />
+    <aside className="hidden w-64 shrink-0 p-4 lg:block">
+      <div className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain">
+        <SideBarNav categoryMenu={categoryMenu} />
+      </div>
     </aside>
   )
 }

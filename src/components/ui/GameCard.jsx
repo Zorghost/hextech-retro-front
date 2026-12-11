@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { getGameThumbnailUrl } from "@/lib/assetUrls";
+import { getGameThumbnailUrl, getPublicAssetUrl } from "@/lib/assetUrls";
 
 
 export default function GameCard({
@@ -14,11 +13,13 @@ export default function GameCard({
   showCategoryTitle = true,
   className = "",
 }) {
-  const Thumbnail = getGameThumbnailUrl(game.image);
-
   if (!game) {
     return null;
   }
+
+  const Thumbnail = game.image
+    ? getGameThumbnailUrl(game.image)
+    : getPublicAssetUrl("/game/placeholder.jpg");
 
   const gameHref = href ?? `/game/${game.slug}`;
 
@@ -46,7 +47,7 @@ export default function GameCard({
 
       <div className={compact ? "min-w-0" : "mt-auto flex min-h-[3rem] flex-col justify-start"}>
         {showCategoryTitle && game.categoryTitle ? (
-          <p className="text-xs uppercase tracking-[0.2em] text-accent">{game.categoryTitle}</p>
+          <p className="text-xs uppercase tracking-[0.2em] text-accent-light">{game.categoryTitle}</p>
         ) : null}
         <p className={`font-medium leading-snug text-slate-100 ${compact ? "truncate" : "line-clamp-2"}`}>{game.title}</p>
         {showDescription && game.description ? (

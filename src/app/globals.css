@@ -9,6 +9,30 @@
   body {
     font-family: var(--body-font);
   }
+
+  /* A visible keyboard focus indicator everywhere. Components that draw their own ring
+     use focus-visible:outline-none, which overrides this. */
+  :focus-visible {
+    outline: 2px solid theme("colors.accent-light");
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* The game player: 4:3, as wide as its column allows, but never taller than the
+     viewport minus room for the header, so it always fits on screen (including phones
+     in landscape). The 18rem floor keeps it usable on very short screens. */
+  .game-player-frame {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    max-width: min(100%, max(18rem, calc((100vh - 5rem) * 4 / 3)));
+  }
+
+  @supports (height: 100dvh) {
+    .game-player-frame {
+      max-width: min(100%, max(18rem, calc((100dvh - 5rem) * 4 / 3)));
+    }
+  }
 }
 
 /* Sidebar Category Icons */

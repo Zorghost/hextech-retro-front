@@ -12,7 +12,7 @@ export default function Loading() {
       </div>
 
       <div className="rounded-xl border border-accent-secondary bg-main p-4">
-        <Skeleton className="w-full aspect-video rounded-lg" />
+        <Skeleton className="mx-auto w-full max-w-[640px] aspect-[4/3] rounded-lg" />
         <div className="mt-4 grid grid-cols-2 gap-3">
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />

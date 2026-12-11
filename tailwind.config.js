@@ -13,6 +13,9 @@ module.exports = {
         "primary": "#071D2C",
         "main": "#031322",
         "accent": "#446171",
+        // Readable text, icon and focus-ring colour on the dark surfaces (7.5:1 on "primary").
+        // "accent" itself is only 2.6:1 there, so keep it for borders and backgrounds.
+        "accent-light": "#8DB0C2",
         "accent-secondary": "#0A2737",
         "error": "#dc2626",
         "success": "#16a34a"

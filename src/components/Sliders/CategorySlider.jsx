@@ -70,7 +70,7 @@ export default function CategorySlider({ categories }) {
           className="text-sm font-medium hover:underline underline-offset-4"
         >
           View All{" "}
-          <ChevronRightIcon className="h-4 w-4 inline-block text-accent" />
+          <ChevronRightIcon className="h-4 w-4 inline-block text-accent-light" />
         </Link>
       </div>
 
@@ -95,9 +95,15 @@ export default function CategorySlider({ categories }) {
       >
         {categories.map((item) => (
           <SwiperSlide key={item?.id ?? item?.slug} className="group">
-            <Link href={`/category/${item.slug}`} className="group">
-              <div className="relative mb-2 aspect-square overflow-hidden rounded-lg border border-accent-secondary bg-main">
+            {/* The slider clips anything outside a slide, so the focus ring is drawn on the
+                image (inside the slide) instead of as an outline around the link. */}
+            <Link href={`/category/${item.slug}`} className="group block focus-visible:outline-none">
+              <div className="relative mb-2 aspect-square overflow-hidden rounded-lg border border-accent-secondary bg-main group-focus-visible:border-accent-light">
                 <CategoryImage item={item} />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-lg ring-inset ring-accent-light group-focus-visible:ring-4"
+                />
               </div>
               <h3 className="font-medium leading-snug">{item.title}</h3>
             </Link>

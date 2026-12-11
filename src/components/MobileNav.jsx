@@ -4,7 +4,8 @@ import {
   Bars3Icon,
   XMarkIcon,
   HomeIcon,
-  CubeIcon,
+  SparklesIcon,
+  Squares2X2Icon,
   MagnifyingGlassIcon,
   Cog8ToothIcon,
 } from "@heroicons/react/24/outline";
@@ -20,7 +21,8 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(", ");
 
-export default function MobileNav() {
+// showDashboard: only true for signed-in admins (decided by the server in Header).
+export default function MobileNav({ showDashboard = false }) {
   const [isOpen, setIsOpen] = useState(false);
   const [headerOffset, setHeaderOffset] = useState(57);
   const pathname = usePathname();
@@ -38,13 +40,13 @@ export default function MobileNav() {
     {
       name: "New",
       path: "/new-games",
-      icon: CubeIcon,
+      icon: SparklesIcon,
       slug: "new-games",
     },
     {
       name: "Categories",
       path: "/category",
-      icon: CubeIcon,
+      icon: Squares2X2Icon,
       slug: "category",
     },
     {
@@ -53,12 +55,16 @@ export default function MobileNav() {
       icon: MagnifyingGlassIcon,
       slug: "search",
     },
-    {
-      name: "Dashboard",
-      path: "/dashboard",
-      icon: Cog8ToothIcon,
-      slug: "dashboard",
-    },
+    ...(showDashboard
+      ? [
+          {
+            name: "Dashboard",
+            path: "/dashboard",
+            icon: Cog8ToothIcon,
+            slug: "dashboard",
+          },
+        ]
+      : []),
   ];
 
   useEffect(() => {
@@ -157,7 +163,7 @@ export default function MobileNav() {
       <button
         ref={toggleButtonRef}
         type="button"
-        className="rounded-md lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-main"
+        className="rounded-md lg:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-light focus-visible:ring-offset-2 focus-visible:ring-offset-main"
         onClick={() => setIsOpen((open) => !open)}
         aria-label={isOpen ? "Close site navigation" : "Open site navigation"}
         aria-expanded={isOpen}
@@ -185,14 +191,14 @@ export default function MobileNav() {
                   href={item.path}
                   onClick={() => setIsOpen(false)}
                   aria-current={pathname === item.path ? "page" : undefined}
-                  className={`flex items-center gap-4 rounded-xl border border-transparent px-4 py-4 text-lg font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-main ${
+                  className={`flex items-center gap-4 rounded-xl border border-transparent px-4 py-4 text-lg font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-light focus-visible:ring-offset-2 focus-visible:ring-offset-main ${
                     pathname === item.path
                       ? "border-accent bg-accent-secondary text-slate-50"
                       : "text-slate-200 hover:border-accent-secondary hover:bg-main hover:text-white"
                   }`}
                 >
                   <item.icon
-                    className="h-6 w-6 text-accent"
+                    className="h-6 w-6 text-accent-light"
                     aria-hidden="true"
                   />
                   {item.name}

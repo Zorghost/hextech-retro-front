@@ -123,7 +123,7 @@ export default async function Page({ searchParams }) {
             </button>
           </form>
 
-          <div className="flex items-center justify-between mb-3 text-sm text-accent">
+          <div className="flex items-center justify-between mb-3 text-sm text-accent-light">
             <span>
               {gamesPage.total === 0
                 ? "No results"
@@ -169,7 +169,7 @@ export default async function Page({ searchParams }) {
                     />
                   </div>
                   <div className="flex flex-col gap-1 justify-center">
-                    <span className="text-sm text-accent">ID: {game.id}</span>
+                    <span className="text-sm text-accent-light">ID: {game.id}</span>
                     <p>{game.title}</p>
                   </div>
 

@@ -2,6 +2,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_CACHE_REVALIDATE_SECONDS, PUBLIC_GAMES_CACHE_TAG } from "@/features/game/cacheTags";
+import { DEFAULT_CATEGORY_SORT, LISTING_PAGE_SIZE } from "@/features/game/listing";
 
 const railGameSelect = {
   id: true,
@@ -185,22 +186,36 @@ export async function getPublishedGamesForSitemap() {
   });
 }
 
-export async function getGamesByCategory(categorySlug, page = 1) {
-  const ITEMS_PER_PAGE = 20;
-  const skip = (page - 1) * ITEMS_PER_PAGE;
+// Every paginated listing needs a total order: without one, PostgreSQL may return rows in
+// a different order for each page, so a game can show up on two pages and another on none.
+// The trailing id breaks ties between equal titles or dates.
+const LISTING_ORDER_BY = {
+  az: [{ title: "asc" }, { id: "asc" }],
+  newest: [{ created_at: "desc" }, { id: "desc" }],
+};
+
+function getSafePage(page) {
+  return Number.isSafeInteger(page) && page >= 1 ? page : 1;
+}
+
+export async function getGamesByCategory(categorySlug, page = 1, { sort = DEFAULT_CATEGORY_SORT } = {}) {
+  const currentPage = getSafePage(page);
+  const skip = (currentPage - 1) * LISTING_PAGE_SIZE;
+  const where = {
+    published: true,
+    categories: {
+      some: {
+        slug: categorySlug,
+      },
+    },
+  };
 
   const [games, totalCount] = await Promise.all([
     prisma.game.findMany({
-      where: {
-        published: true,
-        categories: {
-          some: {
-            slug: categorySlug,
-          },
-        },
-      },
+      where,
+      orderBy: LISTING_ORDER_BY[sort] ?? LISTING_ORDER_BY[DEFAULT_CATEGORY_SORT],
       skip,
-      take: ITEMS_PER_PAGE,
+      take: LISTING_PAGE_SIZE,
       select: {
         id: true,
         title: true,
@@ -208,20 +223,35 @@ export async function getGamesByCategory(categorySlug, page = 1) {
         image: true,
       },
     }),
-    prisma.game.count({
-      where: {
-        published: true,
-        categories: {
-          some: {
-            slug: categorySlug,
-          },
-        },
-      },
-    }),
+    prisma.game.count({ where }),
   ]);
 
-  const totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE);
-  return { games, totalPages, totalCount, currentPage: page };
+  const totalPages = Math.ceil(totalCount / LISTING_PAGE_SIZE);
+  return { games, totalPages, totalCount, currentPage };
+}
+
+// Newest published games, a page at a time (the "New games" page).
+export async function getLatestPublishedGamesPage(page = 1) {
+  const currentPage = getSafePage(page);
+  const where = { published: true };
+
+  const [games, totalCount] = await Promise.all([
+    prisma.game.findMany({
+      where,
+      orderBy: LISTING_ORDER_BY.newest,
+      skip: (currentPage - 1) * LISTING_PAGE_SIZE,
+      take: LISTING_PAGE_SIZE,
+      select: railGameSelect,
+    }),
+    prisma.game.count({ where }),
+  ]);
+
+  return {
+    games: normalizeRailGames(games),
+    totalPages: Math.ceil(totalCount / LISTING_PAGE_SIZE),
+    totalCount,
+    currentPage,
+  };
 }
 
 // Wrapped in React cache() so generateMetadata and the page share one query per request.

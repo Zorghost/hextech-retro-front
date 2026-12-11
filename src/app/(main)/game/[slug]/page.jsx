@@ -210,6 +210,14 @@ export default async function Page({ params }) {
   const reportHref = buildBrokenRomHref(game, canonical, supportEmail);
   const reportCtaLabel = supportEmail ? "Email a broken-ROM report" : "Report it in comments";
   const categories = Array.isArray(game.categories) ? game.categories : [];
+  // What the visitor's "Continue playing" history stores for this game (see GameEmulator).
+  const recentGame = {
+    id: game.id,
+    slug: game.slug,
+    title: game.title,
+    image: game.image,
+    categoryTitle: primaryCategory?.title ?? null,
+  };
 
   return (
     <div className="space-y-8">
@@ -235,9 +243,11 @@ export default async function Page({ params }) {
         ]}
       />
 
-      <section className="rounded-[28px] border border-accent-secondary bg-[radial-gradient(circle_at_top,_rgba(68,97,113,0.35),_rgba(3,19,34,0.96)_55%)] p-4 sm:p-6 md:p-8">
-        <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div className="max-w-3xl">
+      <section className="rounded-[28px] border border-accent-secondary bg-[radial-gradient(circle_at_top,_rgba(68,97,113,0.35),_rgba(3,19,34,0.96)_55%)] p-3 sm:p-6 md:p-8">
+        {/* Kept short so the player starts high on the page, including on phones. The
+            description and platform details sit below the player. */}
+        <div className="mb-4 md:mb-6">
+          {categories.length ? (
             <div className="mb-3 flex flex-wrap gap-2">
               {categories.map((category) => (
                 <Link
@@ -249,28 +259,20 @@ export default async function Page({ params }) {
                 </Link>
               ))}
             </div>
-            <h1 className="font-display text-3xl md:text-4xl">{game.title}</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-300 md:text-base">
-              {game.description || "Load the ROM and keep a few nearby alternatives ready if you want another run after this one."}
-            </p>
-          </div>
-          <div className="grid grid-cols-1 gap-3 text-sm text-slate-200 sm:grid-cols-2 sm:w-fit">
-            <div className="min-w-0 rounded-2xl border border-accent-secondary bg-main/70 px-4 py-3">
-              <div className="text-xs uppercase tracking-[0.2em] text-accent">Platform</div>
-              <div className="mt-1 break-words font-medium leading-tight">{platformLabel}</div>
-            </div>
-            <div className="min-w-0 rounded-2xl border border-accent-secondary bg-main/70 px-4 py-3">
-              <div className="text-xs uppercase tracking-[0.2em] text-accent">Core</div>
-              <div className="mt-1 break-words font-medium leading-tight">{emulatorCore ?? "Auto-detected"}</div>
-            </div>
-          </div>
+          ) : null}
+          <h1 className="font-display text-2xl sm:text-3xl md:text-4xl">{game.title}</h1>
         </div>
 
         <div className="grid gap-6 overflow-hidden xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
-            <GameEmulator playerSrc={getPlayerPath(game.slug)} title={game.title} hasRom={hasRom} />
+            <GameEmulator
+              playerSrc={getPlayerPath(game.slug)}
+              title={game.title}
+              hasRom={hasRom}
+              recentGame={game.published ? recentGame : null}
+            />
             <div className="md:hidden flex items-start gap-3 rounded-2xl border border-accent-secondary bg-main/70 px-4 py-3 text-sm text-slate-300">
-              <DevicePhoneMobileIcon className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
+              <DevicePhoneMobileIcon className="mt-0.5 h-5 w-5 shrink-0 text-accent-light" aria-hidden="true" />
               <span>
                 Rotate to <strong className="text-slate-100">landscape</strong> and tap{" "}
                 <strong className="text-slate-100">Load &amp; Play</strong> — touch controls appear on screen automatically.
@@ -279,25 +281,30 @@ export default async function Page({ params }) {
             <div className="hidden md:block rounded-2xl border border-accent-secondary bg-main/70 px-4 py-3 text-sm text-slate-300">
               Tip: let the emulator finish loading before using controls, especially on lower-powered devices.
             </div>
+            <ThemeCard title="About this game">
+              <p className="text-sm leading-7 text-slate-300 md:text-base">
+                {game.description || "Load the ROM and keep a few nearby alternatives ready if you want another run after this one."}
+              </p>
+            </ThemeCard>
           </div>
 
           <aside className="min-w-0 space-y-4">
             <ThemeCard icon={CpuChipIcon} title="Platform info">
               <dl className="space-y-3 text-sm text-slate-300">
                 <div className="flex min-w-0 flex-col gap-1 border-b border-accent-secondary/80 pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <dt className="text-accent">System</dt>
+                  <dt className="text-accent-light">System</dt>
                   <dd className="min-w-0 break-words font-medium text-slate-100 sm:text-right">{platformLabel}</dd>
                 </div>
                 <div className="flex min-w-0 flex-col gap-1 border-b border-accent-secondary/80 pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <dt className="text-accent">Emulator core</dt>
+                  <dt className="text-accent-light">Emulator core</dt>
                   <dd className="min-w-0 break-words font-medium text-slate-100 sm:text-right">{emulatorCore ?? "Auto-detected"}</dd>
                 </div>
                 <div className="flex min-w-0 flex-col gap-1 border-b border-accent-secondary/80 pb-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <dt className="text-accent">Added</dt>
+                  <dt className="text-accent-light">Added</dt>
                   <dd className="min-w-0 break-words font-medium text-slate-100 sm:text-right">{addedDate ?? "Recently"}</dd>
                 </div>
                 <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                  <dt className="text-accent">ROM file</dt>
+                  <dt className="text-accent-light">ROM file</dt>
                   <dd className="max-w-[13rem] truncate text-right font-medium text-slate-100" title={romFilename ?? undefined}>
                     {romFilename ?? "Managed by storage"}
                   </dd>
@@ -308,14 +315,14 @@ export default async function Page({ params }) {
             <ThemeCard icon={CommandLineIcon} title="Controls">
               <div className="space-y-4 text-sm leading-6 text-slate-300">
                 <div>
-                  <p className="mb-2 text-xs uppercase tracking-[0.18em] text-accent">Touch / mobile</p>
+                  <p className="mb-2 text-xs uppercase tracking-[0.18em] text-accent-light">Touch / mobile</p>
                   <ul className="space-y-2">
                     <li>A virtual gamepad overlay appears automatically once the ROM loads — no extra setup needed.</li>
                     <li>Tap the screen once if the overlay disappears. Use the emulator settings to reposition it.</li>
                   </ul>
                 </div>
                 <div className="border-t border-accent-secondary/60 pt-4">
-                  <p className="mb-2 text-xs uppercase tracking-[0.18em] text-accent">Keyboard</p>
+                  <p className="mb-2 text-xs uppercase tracking-[0.18em] text-accent-light">Keyboard</p>
                   <ul className="space-y-2">
                     {controlTips.map((tip) => (
                       <li key={tip}>{tip}</li>
@@ -367,7 +374,7 @@ export default async function Page({ params }) {
                       </div>
                       <div className="min-w-0">
                         {relatedGame.categoryTitle ? (
-                          <p className="text-xs uppercase tracking-[0.18em] text-accent">{relatedGame.categoryTitle}</p>
+                          <p className="text-xs uppercase tracking-[0.18em] text-accent-light">{relatedGame.categoryTitle}</p>
                         ) : null}
                         <p className="truncate text-sm font-medium text-slate-100">{relatedGame.title}</p>
                       </div>
