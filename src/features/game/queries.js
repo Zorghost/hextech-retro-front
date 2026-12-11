@@ -1,5 +1,7 @@
+import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { PUBLIC_CACHE_REVALIDATE_SECONDS, PUBLIC_GAMES_CACHE_TAG } from "@/features/game/cacheTags";
 
 const railGameSelect = {
   id: true,
@@ -190,6 +192,7 @@ export async function getGamesByCategory(categorySlug, page = 1) {
   const [games, totalCount] = await Promise.all([
     prisma.game.findMany({
       where: {
+        published: true,
         categories: {
           some: {
             slug: categorySlug,
@@ -207,6 +210,7 @@ export async function getGamesByCategory(categorySlug, page = 1) {
     }),
     prisma.game.count({
       where: {
+        published: true,
         categories: {
           some: {
             slug: categorySlug,
@@ -220,7 +224,10 @@ export async function getGamesByCategory(categorySlug, page = 1) {
   return { games, totalPages, totalCount, currentPage: page };
 }
 
-export async function getGameBySlug(slug) {
+// Wrapped in React cache() so generateMetadata and the page share one query per request.
+// It is deliberately not cached across requests: the game page must see publish and
+// unpublish changes immediately.
+export const getGameBySlug = cache(async function getGameBySlug(slug) {
   return await prisma.game.findUnique({
     where: {
       slug: slug,
@@ -244,7 +251,7 @@ export async function getGameBySlug(slug) {
       },
     },
   });
-}
+});
 
 export async function getRelatedGames(gameId, categoryIds = [], limit = 4) {
   const safeLimit = getSafeLimit(limit, 4);
@@ -728,7 +735,8 @@ export async function getCategoryMenu() {
       slug: true,
       _count: {
         select: {
-          games: true,
+          // Count only published games, to match what the category page lists.
+          games: { where: { published: true } },
         },
       },
     },
@@ -737,6 +745,39 @@ export async function getCategoryMenu() {
     },
   });
 }
+
+// The sidebar renders on every public page, so its query is cached instead of running
+// on each request.
+export const getCachedCategoryMenu = unstable_cache(
+  async () => getCategoryMenu(),
+  ["category-menu", "v2"],
+  {
+    revalidate: PUBLIC_CACHE_REVALIDATE_SECONDS,
+    tags: [PUBLIC_GAMES_CACHE_TAG],
+  },
+);
+
+// All home page rails in one cache entry. Note: values pass through JSON, so Date fields
+// (created_at) come back as strings; the rails do not use them.
+export const getCachedHomepageSections = unstable_cache(
+  async () => {
+    const [categories, discover, recentlyAdded, popularThisWeek, platformSpotlights, editorPicks] = await Promise.all([
+      getGameCategories(6),
+      getRandomPublishedGames(8),
+      getHomepageRecentlyAdded(8),
+      getHomepagePopularThisWeek(8),
+      getHomepagePlatformSpotlights(2, 4),
+      getHomepageEditorPicks(8),
+    ]);
+
+    return { categories, discover, recentlyAdded, popularThisWeek, platformSpotlights, editorPicks };
+  },
+  ["homepage-sections", "v1"],
+  {
+    revalidate: PUBLIC_CACHE_REVALIDATE_SECONDS,
+    tags: [PUBLIC_GAMES_CACHE_TAG],
+  },
+);
 
 export async function getSearchResults(params, options = {}) {
   const take = getSafeLimit(options.limit, 100);
@@ -834,6 +875,7 @@ const getCachedSearchDiscoveryData = unstable_cache(
   ["search-discovery"],
   {
     revalidate: 300,
+    tags: [PUBLIC_GAMES_CACHE_TAG],
   },
 );
 

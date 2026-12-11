@@ -3,9 +3,11 @@ import GameEmulator from "@/components/GameEmulator";
 import LazyDisqus from "@/components/LazyDisqus";
 import Breadcrumbs from "@/components/ui/Breadcrumbs";
 import ThemeCard from "@/components/ui/ThemeCard";
-import { getGameThumbnailUrl, getRomUrlWithBase } from "@/lib/assetUrls";
+import { getGameThumbnailUrl } from "@/lib/assetUrls";
 import { getSiteUrl } from "@/lib/siteUrl";
 import { buildMetaDescription, safeJsonLdStringify } from "@/features/game/seo";
+import { canViewGame } from "@/features/game/access";
+import { getPlayerPath } from "@/features/game/player";
 import { notFound } from "next/navigation";
 import {
   CommandLineIcon,
@@ -92,7 +94,7 @@ export async function generateMetadata({ params }) {
   const defaultDescription =
     "Play classic retro games online in your browser with instant launch, platform details, and related classics to try next.";
 
-  if (!game) {
+  if (!(await canViewGame(game))) {
     return {
       title: "Game not found",
       robots: {
@@ -126,6 +128,7 @@ export async function generateMetadata({ params }) {
   return {
     title,
     description,
+    ...(game.published ? {} : { robots: { index: false, follow: false } }),
     alternates: {
       canonical,
     },
@@ -150,7 +153,7 @@ export default async function Page({ params }) {
 
   const game = await getGameBySlug(params.slug);
 
-  if (!game) notFound();
+  if (!(await canViewGame(game))) notFound();
 
   const siteUrl = getSiteUrl();
   const canonical = `${siteUrl}/game/${game.slug}`;
@@ -187,8 +190,7 @@ export default async function Page({ params }) {
     ],
   };
 
-  const romBaseUrl = process.env.NEXT_PUBLIC_ROM_BASE_URL;
-  const romUrl = game?.game_url ? getRomUrlWithBase(game.game_url, romBaseUrl) : null;
+  const hasRom = Boolean(game?.game_url);
   const supportEmail =
     process.env.NEXT_PUBLIC_SUPPORT_EMAIL ||
     process.env.NEXT_SUPPORT_EMAIL ||
@@ -216,6 +218,12 @@ export default async function Page({ params }) {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLdStringify(breadcrumbLd) }}
       />
+
+      {!game.published ? (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+          This game is unpublished. Only admins can see this page.
+        </div>
+      ) : null}
 
       <Breadcrumbs
         items={[
@@ -260,7 +268,7 @@ export default async function Page({ params }) {
 
         <div className="grid gap-6 overflow-hidden xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0 space-y-4">
-            <GameEmulator game={game} romUrl={romUrl} />
+            <GameEmulator playerSrc={getPlayerPath(game.slug)} title={game.title} hasRom={hasRom} />
             <div className="md:hidden flex items-start gap-3 rounded-2xl border border-accent-secondary bg-main/70 px-4 py-3 text-sm text-slate-300">
               <DevicePhoneMobileIcon className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
               <span>

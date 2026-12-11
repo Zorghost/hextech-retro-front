@@ -1,12 +1,31 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams, useRouter } from "next/navigation";
 import { resetPassword, verifyResetToken } from "@/features/auth/passwordReset";
 
+function LoadingState() {
+  return (
+    <section className="bg-dark">
+      <div className="flex flex-col items-center justify-center px-6 py-24 h-screen mx-auto">
+        <div className="text-white">Loading...</div>
+      </div>
+    </section>
+  );
+}
+
+// useSearchParams() must sit below a Suspense boundary in the App Router.
 export default function ResetPasswordPage() {
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <ResetPasswordForm />
+    </Suspense>
+  );
+}
+
+function ResetPasswordForm() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const token = searchParams.get("token");
@@ -17,25 +36,43 @@ export default function ResetPasswordPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [tokenValid, setTokenValid] = useState(null);
+  const redirectTimerRef = useRef(null);
 
-  // Verify token on mount
-  useState(() => {
+  // Verify the token after mount (not during render), and ignore the answer if the token
+  // changed or the page unmounted while the request was in flight.
+  useEffect(() => {
+    let cancelled = false;
+
     if (!token) {
       setError("Invalid reset link");
       setTokenValid(false);
-      return;
+      return undefined;
     }
 
-    (async () => {
-      const result = await verifyResetToken(token);
-      if (!result.valid) {
-        setError(result.expired ? "This reset link has expired" : "Invalid reset link");
+    setTokenValid(null);
+    verifyResetToken(token)
+      .then((result) => {
+        if (cancelled) return;
+        if (!result?.valid) {
+          setError(result?.expired ? "This reset link has expired" : "Invalid reset link");
+          setTokenValid(false);
+        } else {
+          setError("");
+          setTokenValid(true);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setError("Could not verify this reset link. Please try again.");
         setTokenValid(false);
-      } else {
-        setTokenValid(true);
-      }
-    })();
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
+
+  useEffect(() => () => window.clearTimeout(redirectTimerRef.current), []);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -63,8 +100,8 @@ export default function ResetPasswordPage() {
 
       if (result.success) {
         setMessage(result.message);
-        setTimeout(() => {
-          router.push("/auth/login");
+        redirectTimerRef.current = window.setTimeout(() => {
+          router.push("/login");
         }, 2000);
       } else {
         setError(result.message);
@@ -77,13 +114,7 @@ export default function ResetPasswordPage() {
   }
 
   if (tokenValid === null) {
-    return (
-      <section className="bg-dark">
-        <div className="flex flex-col items-center justify-center px-6 py-24 h-screen mx-auto">
-          <div className="text-white">Loading...</div>
-        </div>
-      </section>
-    );
+    return <LoadingState />;
   }
 
   if (!tokenValid) {
@@ -111,7 +142,7 @@ export default function ResetPasswordPage() {
                 Request New Link
               </Link>
 
-              <Link href="/auth/login" className="block text-center text-sm text-primary hover:underline">
+              <Link href="/login" className="block text-center text-sm text-primary hover:underline">
                 Back to Login
               </Link>
             </div>
@@ -183,14 +214,14 @@ export default function ResetPasswordPage() {
 
               <button
                 type="submit"
-                disabled={isLoading}
+                disabled={isLoading || Boolean(message)}
                 className="w-full bg-primary hover:bg-primary-700 focus:ring-4 focus:outline-none focus:ring-primary-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center text-white disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isLoading ? "Resetting..." : "Reset Password"}
               </button>
             </form>
 
-            <Link href="/auth/login" className="block text-center text-sm text-primary hover:underline">
+            <Link href="/login" className="block text-center text-sm text-primary hover:underline">
               Back to Login
             </Link>
           </div>

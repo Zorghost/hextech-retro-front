@@ -69,10 +69,22 @@ if (!result.success) {
 - Tracks requests by identifier in time window
 - Resets counter when window expires
 
+#### `peekRateLimit(identifier, maxRequests)` / `recordRateLimitHit(...)` / `resetRateLimit(identifier)`
+- Read a limit without counting, count one hit, or clear a limit
+- Used by the login to count only *failed* attempts per account
+
 #### `getClientIp(request)`
-- Extracts client IP from request headers
-- Works behind proxies (X-Forwarded-For, X-Real-IP, CF-Connecting-IP)
-- Falls back to "unknown" if unavailable
+- Extracts the client IP from `X-Forwarded-For`, counting from the **right**: each proxy
+  appends the address it received the request from, so only the right-most entries are
+  trustworthy. The left-most entries are whatever the client sent and must never be used,
+  or anyone can pick their own rate-limit bucket.
+- `TRUSTED_PROXY_HOPS` = number of proxies in front of the app that append an entry:
+  - `1` — Cloud Run alone (the default)
+  - `2` — behind Cloudflare, or behind a Google external Application Load Balancer
+- If `TRUSTED_PROXY_HOPS` is not set and the request has a `CF-Connecting-IP` header, 2 hops
+  are assumed. Set it explicitly in production (and restrict Cloud Run ingress so the
+  `*.run.app` URL cannot be reached directly) to rule out forged headers.
+- Falls back to `X-Real-IP`, then `CF-Connecting-IP`, then "unknown"
 
 #### `getRateLimitHeaders(result)`
 - Returns object with rate limit headers
@@ -95,10 +107,22 @@ if (!result.success) {
 - **Reason:** Critical S3 cost protection and bandwidth limitation
 - **File:** [src/app/api/admin/uploads/game-multipart/route.js](src/app/api/admin/uploads/game-multipart/route.js)
 
-#### 4. Password Reset (`requestPasswordReset()`)
-- **Limit:** 3 requests per 30 minutes per email
+#### 4. Password Reset (`requestPasswordReset()` / `resetPassword()`)
+- **Limit:** 3 requests per 30 minutes per email, and 10 requests per hour per IP;
+  10 reset submissions per 15 minutes per IP
 - **Reason:** Prevent account enumeration and email spam
 - **File:** [src/features/auth/passwordReset.js](src/features/auth/passwordReset.js)
+
+#### 5. Admin Login (credentials `authorize()`)
+- **Limit:** 10 attempts per 15 minutes per IP, and 10 *failed* attempts per 15 minutes per
+  email (a successful login clears the email counter)
+- **Reason:** Prevent password guessing. The check is in `authorize()`, so it also covers
+  direct POSTs to `/api/auth/callback/credentials`, not just the login page.
+- **File:** [src/app/auth.js](src/app/auth.js)
+
+> The store is in memory, so each server instance counts separately. With several Cloud
+> Run instances the effective limit is multiplied by the instance count; see the Redis
+> upgrade below for a shared limit.
 
 ## Customizing Rate Limits
 

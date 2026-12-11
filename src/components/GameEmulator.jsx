@@ -1,8 +1,16 @@
 'use client'
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { PLAYER_MESSAGE_SOURCE } from "@/features/game/player";
 
-const EMULATOR_SCRIPT_SRC = "https://cdn.emulatorjs.org/stable/data/loader.js";
+// Time for the player page and the EmulatorJS loader script to arrive.
+const PLAYER_LOAD_TIMEOUT_MS = 30000;
+// Time for EmulatorJS to start once its loader script has run.
 const EMULATOR_TIMEOUT_MS = 20000;
+
+const MISSING_ROM_MESSAGE = "This ROM could not be loaded. The file may be missing or unavailable.";
+const SCRIPT_ERROR_MESSAGE = "The emulator script failed to load. This is usually caused by a temporary network issue or an unsupported ROM format.";
+const TIMEOUT_MESSAGE = "The emulator took too long to start this ROM. Please retry or try another browser.";
+const PLAYER_ERROR_MESSAGE = "The game player could not be loaded. Please retry.";
 
 function detectMobileEnvironment() {
   if (typeof navigator === "undefined") {
@@ -24,141 +32,97 @@ function detectLegacyBrowser() {
   return /MSIE|Trident|SamsungBrowser/i.test(ua) || !window?.matchMedia?.("(prefers-reduced-motion: no-preference)");
 }
 
-function hasEmulatorInitializedContent(container) {
-  if (!container) {
-    return false;
-  }
-
-  if (container.querySelector("canvas, iframe, video, .ejs_screen")) {
-    return true;
-  }
-
-  if (container.querySelector(".ejs_start_button, .ejs_ui, .ejs_game")) {
-    return true;
-  }
-
-  return container.childElementCount > 0 || (container.textContent ?? "").trim().length > 0;
-}
-
-export default function GameEmulator({ game, romUrl }) {
-  const core = game?.categories?.[0]?.core;
-  const [status, setStatus] = useState("idle");
-  const [errorMessage, setErrorMessage] = useState("");
+// The emulator runs inside an iframe (see src/app/play/[slug]/route.js). When this component
+// unmounts or the game changes, the iframe is removed and the browser tears down the whole
+// emulator with it.
+export default function GameEmulator({ playerSrc, title, hasRom }) {
+  const [status, setStatus] = useState(hasRom ? "loading" : "error");
+  const [errorMessage, setErrorMessage] = useState(hasRom ? "" : MISSING_ROM_MESSAGE);
   const [isMobile, setIsMobile] = useState(false);
   const [isLegacyBrowser, setIsLegacyBrowser] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const iframeRef = useRef(null);
   const timeoutRef = useRef(null);
-  const scriptRef = useRef(null);
-  const statusRef = useRef("idle");
+  const statusRef = useRef(status);
 
-  const clearTimeoutRef = () => {
+  const clearTimeoutRef = useCallback(() => {
     if (timeoutRef.current) {
       window.clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
-  };
+  }, []);
+
+  const fail = useCallback((message) => {
+    clearTimeoutRef();
+    statusRef.current = "error";
+    setStatus("error");
+    setErrorMessage(message);
+  }, [clearTimeoutRef]);
+
+  const startTimeout = useCallback((delayMs, message) => {
+    clearTimeoutRef();
+    timeoutRef.current = window.setTimeout(() => {
+      if (statusRef.current === "loading") {
+        fail(message);
+      }
+    }, delayMs);
+  }, [clearTimeoutRef, fail]);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return undefined;
-    }
-
     setIsMobile(detectMobileEnvironment());
     setIsLegacyBrowser(detectLegacyBrowser());
   }, []);
 
   useEffect(() => {
-    statusRef.current = status;
-  }, [status]);
-
-  useEffect(() => {
-    if (!romUrl) {
-      setStatus("error");
-      setErrorMessage("This ROM could not be loaded. The file may be missing or unavailable.");
-      clearTimeoutRef();
+    if (!hasRom || !playerSrc) {
+      fail(MISSING_ROM_MESSAGE);
       return undefined;
     }
 
-    const loadEmulator = () => {
-      clearTimeoutRef();
-      setErrorMessage("");
-      setStatus("loading");
+    statusRef.current = "loading";
+    setStatus("loading");
+    setErrorMessage("");
+    startTimeout(PLAYER_LOAD_TIMEOUT_MS, TIMEOUT_MESSAGE);
 
-      if (typeof window === "undefined") {
-        return;
-      }
+    const handleMessage = (event) => {
+      // Only trust messages from our own player iframe.
+      if (event.origin !== window.location.origin) return;
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      if (event.data?.source !== PLAYER_MESSAGE_SOURCE) return;
+      if (statusRef.current !== "loading") return;
 
-      const gameElement = document.getElementById("game");
-      if (gameElement) {
-        gameElement.innerHTML = "";
-      }
-
-      const pollUntilReady = () => {
-        const container = document.getElementById("game");
-        const hasEmulatorContent = hasEmulatorInitializedContent(container);
-
-        if (hasEmulatorContent) {
-          setStatus("ready");
-          statusRef.current = "ready";
-          clearTimeoutRef();
-          return;
-        }
-
-        if (statusRef.current === "loading") {
-          timeoutRef.current = window.setTimeout(pollUntilReady, 250);
-        }
-      };
-
-      window.EJS_player = "#game";
-      window.EJS_gameUrl = romUrl;
-      window.EJS_core = core ? String(core) : "";
-      window.EJS_pathtodata = "https://cdn.emulatorjs.org/stable/data/";
-
-      if (scriptRef.current) {
-        scriptRef.current.remove();
-        scriptRef.current = null;
-      }
-
-      const script = document.createElement("script");
-      script.src = EMULATOR_SCRIPT_SRC;
-      script.async = true;
-      script.onload = () => {
-        timeoutRef.current = window.setTimeout(() => {
-          if (statusRef.current === "loading") {
-            setStatus("error");
-            statusRef.current = "error";
-            setErrorMessage("The emulator took too long to start this ROM. Please retry or try another browser.");
-          }
-        }, EMULATOR_TIMEOUT_MS);
-
-        pollUntilReady();
-      };
-      script.onerror = () => {
-        setStatus("error");
-        statusRef.current = "error";
-        setErrorMessage("The emulator script failed to load. This is usually caused by a temporary network issue or an unsupported ROM format.");
+      if (event.data.type === "script-loaded") {
+        startTimeout(EMULATOR_TIMEOUT_MS, TIMEOUT_MESSAGE);
+      } else if (event.data.type === "ready") {
         clearTimeoutRef();
-      };
-
-      scriptRef.current = script;
-      document.body.appendChild(script);
+        statusRef.current = "ready";
+        setStatus("ready");
+      } else if (event.data.type === "error") {
+        fail(SCRIPT_ERROR_MESSAGE);
+      }
     };
 
-    loadEmulator();
+    window.addEventListener("message", handleMessage);
 
     return () => {
+      window.removeEventListener("message", handleMessage);
       clearTimeoutRef();
-      if (scriptRef.current) {
-        scriptRef.current.remove();
-        scriptRef.current = null;
-      }
     };
-  }, [core, romUrl, retryKey]);
+  }, [hasRom, playerSrc, retryKey, startTimeout, clearTimeoutRef, fail]);
+
+  // The player page sets this marker. If it is missing, the iframe loaded something else
+  // (e.g. a 404 because the game was unpublished), so fail now instead of waiting.
+  const handleIframeLoad = () => {
+    try {
+      if (!iframeRef.current?.contentWindow?.__HEXTECH_PLAYER__ && statusRef.current === "loading") {
+        fail(PLAYER_ERROR_MESSAGE);
+      }
+    } catch {
+      fail(PLAYER_ERROR_MESSAGE);
+    }
+  };
 
   const handleRetry = () => {
-    setStatus("idle");
-    statusRef.current = "idle";
-    setErrorMessage("");
     clearTimeoutRef();
     setRetryKey((currentKey) => currentKey + 1);
   };
@@ -192,15 +156,17 @@ export default function GameEmulator({ game, romUrl }) {
                 <h3 className="text-lg font-semibold text-white">Game could not start</h3>
                 <p className="mt-2 text-sm leading-6 text-slate-300">{errorMessage || "The ROM file may be missing, blocked, or incompatible with the current emulator setup."}</p>
               </div>
-              <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
-                <button
-                  type="button"
-                  onClick={handleRetry}
-                  className="inline-flex items-center justify-center rounded-full border border-accent bg-accent-secondary px-4 py-2 text-sm font-medium text-white transition hover:border-accent hover:bg-primary"
-                >
-                  Retry load
-                </button>
-              </div>
+              {hasRom ? (
+                <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
+                  <button
+                    type="button"
+                    onClick={handleRetry}
+                    className="inline-flex items-center justify-center rounded-full border border-accent bg-accent-secondary px-4 py-2 text-sm font-medium text-white transition hover:border-accent hover:bg-primary"
+                  >
+                    Retry load
+                  </button>
+                </div>
+              ) : null}
             </div>
           </div>
         )}
@@ -214,7 +180,20 @@ export default function GameEmulator({ game, romUrl }) {
         )}
 
         <div className="absolute inset-0 flex items-center justify-center bg-slate-900/30" style={{ zIndex: status === "loading" ? 1 : 0 }}>
-          <div id="game" className="h-full w-full" />
+          {hasRom && playerSrc ? (
+            <iframe
+              // A new key (other game or retry) replaces the iframe, which unloads the
+              // previous emulator completely.
+              key={`${playerSrc}#${retryKey}`}
+              ref={iframeRef}
+              src={playerSrc}
+              title={title ? `${title} emulator` : "Game emulator"}
+              onLoad={handleIframeLoad}
+              allow="autoplay; fullscreen; gamepad"
+              allowFullScreen
+              className="h-full w-full border-0"
+            />
+          ) : null}
         </div>
       </div>
     </div>

@@ -44,6 +44,22 @@ NEXT_PUBLIC_ROM_SOURCE=proxy
 # Google Analytics (GA4)
 # Optional override; defaults to the built-in measurement ID if unset.
 NEXT_PUBLIC_GA_MEASUREMENT_ID=G-YQXYSJGK8L
+
+# Admin account created by `prisma db seed` (required to create one in production;
+# at least 12 characters). An existing user's password is never changed by the seed.
+SEED_ADMIN_EMAIL=you@example.com
+SEED_ADMIN_PASSWORD=a-long-unique-password
+
+# Optional: extra admin emails (comma-separated). Users with role "admin" are always admins.
+# NEXT_ADMIN_EMAILS=you@example.com
+
+# Number of proxies in front of the app that append to X-Forwarded-For (used for rate
+# limiting): 1 = Cloud Run alone, 2 = behind Cloudflare or a Google external load balancer.
+# TRUSTED_PROXY_HOPS=1
+
+# Optional: EmulatorJS release served from cdn.emulatorjs.org (default 4.2.3).
+# Test a game per core before changing it.
+# EMULATORJS_VERSION=4.2.3
 ```
 
 Notes:
@@ -81,6 +97,10 @@ To seed the demo data into the database apply:
 ```bash
 npx prisma db seed
 ```
+
+Without `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`, a local development run creates
+`admin@admin.com` / `password`. Those credentials are public, so with `NODE_ENV=production`
+(as in the Docker image) the seed never uses them and skips the admin user instead.
 
 If you seeded data with explicit `id` values (like this repo’s demo seed), Postgres sequences can fall behind. If you see an error like:
 

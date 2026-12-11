@@ -35,3 +35,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local SQLite databases (never commit: they can contain password hashes)
+*.db
+*.db-journal

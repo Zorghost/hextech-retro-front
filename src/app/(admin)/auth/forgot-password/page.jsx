@@ -8,9 +8,19 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
+// Fixed messages chosen by a status code in the URL, so a crafted link cannot put
+// arbitrary text on this page.
+const STATUS_MESSAGES = {
+  sent: { message: "If an account exists, a reset link has been sent." },
+  invalid: { error: "Please enter a valid email address." },
+  error: { error: "An error occurred. Please try again later." },
+};
+
 export default function ForgotPasswordPage({ searchParams }) {
-  const message = searchParams?.message || null;
-  const error = searchParams?.error || null;
+  const status = typeof searchParams?.status === "string" ? searchParams.status : "";
+  const { message = null, error = null } = Object.hasOwn(STATUS_MESSAGES, status)
+    ? STATUS_MESSAGES[status]
+    : {};
 
   return (
     <section className="bg-dark">
@@ -48,12 +58,8 @@ export default function ForgotPasswordPage({ searchParams }) {
                 const email = formData.get("email");
                 const result = await requestPasswordReset(email);
 
-                const searchParams = new URLSearchParams(
-                  result.success
-                    ? { message: result.message }
-                    : { error: result.message }
-                ).toString();
-                redirect(`/auth/forgot-password?${searchParams}`);
+                const status = Object.hasOwn(STATUS_MESSAGES, result?.code) ? result.code : "error";
+                redirect(`/auth/forgot-password?status=${status}`);
               }}
             >
               <div>
@@ -80,7 +86,7 @@ export default function ForgotPasswordPage({ searchParams }) {
 
             <p className="text-sm font-light text-gray-500">
               Remember your password?{" "}
-              <Link href="/auth/login" className="font-medium text-primary hover:underline">
+              <Link href="/login" className="font-medium text-primary hover:underline">
                 Sign in
               </Link>
             </p>

@@ -2,9 +2,10 @@ import {
   abortGcsResumableUpload,
   createGcsResumableUpload,
   getGcsBucket,
+  getGcsObjectMetadata,
   uploadGcsChunk,
 } from "@/lib/gcsStorage";
-import { randomUUID } from "crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "crypto";
 import path from "path";
 import { auth } from "@/app/auth";
 import { isAdminSession } from "@/features/admin/auth";
@@ -15,8 +16,9 @@ export const runtime = "nodejs";
 const MAX_ROM_BYTES = Number.parseInt(process.env.NEXT_MAX_ROM_BYTES || "", 10) > 0
   ? Number.parseInt(process.env.NEXT_MAX_ROM_BYTES, 10)
   : 256 * 1024 * 1024;
-const UPLOAD_SESSION_TTL_MS = 30 * 60 * 1000;
-const uploadSessions = new Map();
+// Long enough for a maximum-size ROM on a slow connection.
+const UPLOAD_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+const UPLOAD_TOKEN_CONTEXT = "game-multipart-upload:v1";
 
 const ALLOWED_ROM_EXTENSIONS = new Set([
   ".zip",
@@ -91,22 +93,76 @@ function getUploadOwnerId(session) {
   return String(session?.user?.id || session?.user?.email || "");
 }
 
-function cleanupUploadSessions() {
-  const now = Date.now();
+// Upload sessions are carried in a signed token instead of server memory, so that every
+// Cloud Run instance can validate them and they survive instance restarts. The token is
+// signed, not encrypted: it holds the GCS session ID, which the client already had before.
+function getUploadTokenSecret() {
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (!isNonEmptyString(secret)) {
+    throw new Error("AUTH_SECRET must be set to sign upload sessions.");
+  }
+  return secret;
+}
 
-  for (const [uploadId, uploadSession] of uploadSessions.entries()) {
-    if (uploadSession.expiresAt <= now) {
-      uploadSessions.delete(uploadId);
+function signUploadTokenPayload(encodedPayload) {
+  return createHmac("sha256", getUploadTokenSecret())
+    .update(`${UPLOAD_TOKEN_CONTEXT}.${encodedPayload}`)
+    .digest("base64url");
+}
+
+function createUploadToken({ gcsUploadId, ownerId, key, totalSize }) {
+  const encodedPayload = Buffer.from(
+    JSON.stringify({
+      g: gcsUploadId,
+      o: ownerId,
+      k: key,
+      s: totalSize,
+      e: Date.now() + UPLOAD_SESSION_TTL_MS,
+    }),
+    "utf8",
+  ).toString("base64url");
+
+  return `${encodedPayload}.${signUploadTokenPayload(encodedPayload)}`;
+}
+
+function readUploadToken(token) {
+  const [encodedPayload, signature, ...rest] = String(token || "").split(".");
+  if (!encodedPayload || !signature || rest.length > 0) return null;
+
+  const expected = Buffer.from(signUploadTokenPayload(encodedPayload), "utf8");
+  const received = Buffer.from(signature, "utf8");
+  if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+    return null;
+  }
+
+  try {
+    const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8"));
+    if (
+      !isNonEmptyString(payload?.g) ||
+      !isNonEmptyString(payload?.o) ||
+      !isNonEmptyString(payload?.k) ||
+      !Number.isInteger(payload?.s) ||
+      !Number.isFinite(payload?.e)
+    ) {
+      return null;
     }
+
+    return {
+      gcsUploadId: payload.g,
+      ownerId: payload.o,
+      key: payload.k,
+      totalSize: payload.s,
+      expiresAt: payload.e,
+    };
+  } catch {
+    return null;
   }
 }
 
 function validateUploadSession({ uploadId, key, ownerId, totalSize }) {
-  cleanupUploadSessions();
+  const uploadSession = readUploadToken(uploadId);
 
-  const uploadSession = uploadSessions.get(uploadId);
-
-  if (!uploadSession) {
+  if (!uploadSession || uploadSession.expiresAt <= Date.now()) {
     return { status: 400, message: "Upload session is invalid or expired." };
   }
 
@@ -194,7 +250,13 @@ export async function POST(request) {
         return Response.json({ status: "error", message: "Upload range does not match chunk size." }, { status: 400 });
       }
 
-      const uploadStatus = await uploadGcsChunk(uploadId, buffer, start, end, totalSize);
+      const uploadStatus = await uploadGcsChunk(
+        sessionValidation.session.gcsUploadId,
+        buffer,
+        start,
+        end,
+        totalSize,
+      );
 
       return Response.json({
         status: "success",
@@ -235,17 +297,12 @@ export async function POST(request) {
       const filename = `${randomUUID()}${ext}`;
       const key = `rom/${filename}`;
 
-      const uploadId = await createGcsResumableUpload(
+      const gcsUploadId = await createGcsResumableUpload(
         key,
         isNonEmptyString(body?.contentType) ? String(body.contentType) : undefined,
       );
 
-      uploadSessions.set(uploadId, {
-        ownerId,
-        key,
-        totalSize,
-        expiresAt: Date.now() + UPLOAD_SESSION_TTL_MS,
-      });
+      const uploadId = createUploadToken({ gcsUploadId, ownerId, key, totalSize });
 
       return Response.json({
         status: "success",
@@ -274,7 +331,24 @@ export async function POST(request) {
       }
 
       const filename = ensureRomKey(key);
-      uploadSessions.delete(uploadId);
+
+      // Make sure GCS finalized the object at the expected size before the game is saved,
+      // so the database never points at a missing or truncated ROM.
+      let uploadedSize = null;
+      try {
+        const metadata = await getGcsObjectMetadata(key);
+        uploadedSize = Number(metadata.contentLength);
+      } catch (error) {
+        if (error?.code !== 404 && error?.name !== "NotFound") throw error;
+      }
+
+      if (uploadedSize !== sessionValidation.session.totalSize) {
+        return Response.json(
+          { status: "error", message: "Upload is incomplete. Please try again." },
+          { status: 400 },
+        );
+      }
+
       return Response.json({
         status: "success",
         key,
@@ -301,8 +375,7 @@ export async function POST(request) {
         );
       }
 
-      await abortGcsResumableUpload(uploadId);
-      uploadSessions.delete(uploadId);
+      await abortGcsResumableUpload(sessionValidation.session.gcsUploadId);
 
       return Response.json({ status: "success" });
     }

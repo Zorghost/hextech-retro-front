@@ -4,8 +4,9 @@ import { deleteGcsObject, uploadGcsObject } from "@/lib/gcsStorage";
 import { randomUUID } from "crypto";
 import path from "path";
 import { redirect } from "next/navigation";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { requireAdmin } from "@/features/admin/auth";
+import { PUBLIC_GAMES_CACHE_TAG } from "@/features/game/cacheTags";
 
 function getEnv(name, fallbackName) {
   return process.env[name] ?? (fallbackName ? process.env[fallbackName] : undefined);
@@ -200,6 +201,8 @@ async function deleteGcsObjectIfSafe(prefix, filename, allowedExtensions) {
 }
 
 function revalidateGamePages({ slug, oldSlug, id }) {
+  // Cached sidebar counts, home page rails and search suggestions.
+  revalidateTag(PUBLIC_GAMES_CACHE_TAG);
   revalidatePath("/");
   revalidatePath("/dashboard");
 
@@ -252,11 +255,11 @@ function getErrorMessage(error) {
   return "Failed to save game.";
 }
 
-export async function createGame(prevState, formData, options = {}) {
+// Exported functions in a "use server" file are publicly callable server actions, and
+// callers control every argument. The admin check must therefore never be optional here.
+export async function createGame(prevState, formData) {
   try {
-    if (!options?.skipAdminCheck) {
-      await requireAdmin();
-    }
+    await requireAdmin();
     const rawGameId = normalizeInputString(formData.get("gameId"));
     const parsedGameId = rawGameId ? parsePositiveInt(rawGameId) : null;
 
@@ -568,17 +571,52 @@ export async function deleteFormAction(formData) {
     throw new Error("Game ID is missing.");
   }
 
-  const parsedId = parseInt(id, 10);
+  const parsedId = parsePositiveInt(id);
+  if (!parsedId) {
+    throw new Error("Game ID is invalid.");
+  }
+
   const existing = await prisma.game.findUnique({
     where: { id: parsedId },
-    select: { slug: true },
+    select: { slug: true, image: true, game_url: true },
   });
+
+  if (!existing) {
+    // Already deleted (e.g. double submit): nothing left to clean up.
+    redirect("/dashboard");
+  }
 
   await prisma.game.delete({
     where: { id: parsedId }
   });
 
-  revalidateGamePages({ id: parsedId, oldSlug: existing?.slug });
+  // Only after the DB delete succeeds, remove the game's files from storage.
+  await deleteUnreferencedGameAssets(existing);
+
+  revalidateGamePages({ id: parsedId, oldSlug: existing.slug });
 
   redirect("/dashboard");
+}
+
+// Uploaded files get unique UUID names, but older or seeded games may share a filename
+// (e.g. placeholder.jpg), so a file is only deleted when no remaining game uses it.
+async function deleteUnreferencedGameAssets({ image, game_url }) {
+  try {
+    if (isNonEmptyString(image)) {
+      const stillUsed = await prisma.game.count({ where: { image } });
+      if (stillUsed === 0) {
+        await deleteGcsObjectIfSafe("thumbnail", image, ALLOWED_THUMBNAIL_EXTENSIONS);
+      }
+    }
+
+    if (isNonEmptyString(game_url)) {
+      const stillUsed = await prisma.game.count({ where: { game_url } });
+      if (stillUsed === 0) {
+        await deleteGcsObjectIfSafe("rom", game_url, ALLOWED_ROM_EXTENSIONS);
+      }
+    }
+  } catch (error) {
+    // Best-effort cleanup: the game is already deleted, so don't fail the request.
+    console.error("Failed to clean up deleted game's assets", { message: error?.message });
+  }
 }

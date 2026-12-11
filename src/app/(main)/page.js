@@ -4,15 +4,10 @@ import GameCategory from "@/components/GameCategory";
 import ThemeCard from "@/components/ui/ThemeCard";
 import { safeJsonLdStringify } from "@/features/game/seo";
 import { getSiteUrl } from "@/lib/siteUrl";
-import {
-  getGameCategories,
-  getHomepageEditorPicks,
-  getHomepagePlatformSpotlights,
-  getHomepagePopularThisWeek,
-  getHomepageRecentlyAdded,
-  getRandomPublishedGames,
-} from "@/features/game/queries";
+import { getCachedHomepageSections } from "@/features/game/queries";
 
+// Rendered per request (no database is available at build time), but the rails come from
+// a short-lived data cache, so a visit does not cost a dozen database queries.
 export const dynamic = "force-dynamic";
 
 
@@ -40,14 +35,14 @@ function dedupeRail(section, excludedIds) {
 
 export default async function Home() {
   const siteUrl = getSiteUrl();
-  const [allCategoreis, discoverSection, recentlyAddedSection, popularThisWeekSection, platformSpotlights, editorPicksSection] = await Promise.all([
-    getGameCategories(6),
-    getRandomPublishedGames(8),
-    getHomepageRecentlyAdded(8),
-    getHomepagePopularThisWeek(8),
-    getHomepagePlatformSpotlights(2, 4),
-    getHomepageEditorPicks(8),
-  ]);
+  const {
+    categories: allCategoreis,
+    discover: discoverSection,
+    recentlyAdded: recentlyAddedSection,
+    popularThisWeek: popularThisWeekSection,
+    platformSpotlights,
+    editorPicks: editorPicksSection,
+  } = await getCachedHomepageSections();
 
   const seenGameIds = new Set();
   const recentlyAdded = dedupeRail(recentlyAddedSection, seenGameIds);

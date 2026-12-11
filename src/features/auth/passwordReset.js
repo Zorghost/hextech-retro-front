@@ -4,9 +4,20 @@ import { prisma } from "@/lib/prisma";
 import { sendPasswordResetEmail } from "@/lib/mail";
 import { hash } from "bcryptjs";
 import crypto from "crypto";
-import { checkRateLimit } from "@/lib/ratelimit";
+import { headers } from "next/headers";
+import { checkRateLimit, getClientIp } from "@/lib/ratelimit";
+import { getSiteUrl } from "@/lib/siteUrl";
+
+// Every export of a "use server" file is a server action that anyone can call with any
+// arguments, so each one validates its own input.
 
 const RESET_TOKEN_EXPIRY_HOURS = 1;
+const MIN_PASSWORD_LENGTH = 8;
+// bcrypt ignores everything after the first 72 bytes of a password.
+const MAX_PASSWORD_BYTES = 72;
+const MAX_EMAIL_LENGTH = 320;
+const GENERIC_REQUEST_MESSAGE = "If an account exists, a reset link has been sent.";
+const INVALID_LINK_MESSAGE = "Invalid or expired reset link.";
 
 /**
  * Generate a secure random token for password reset
@@ -16,58 +27,77 @@ function generateResetToken() {
 }
 
 /**
+ * Only a SHA-256 hash of the token is stored, so a leaked database row or backup cannot be
+ * used to reset a password. The token has 256 bits of entropy, so a fast hash is enough.
+ */
+function hashResetToken(token) {
+  return crypto.createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+function isWellFormedToken(token) {
+  return typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
+}
+
+function getRequestIp() {
+  return getClientIp({ headers: headers() });
+}
+
+/**
  * Request a password reset by email
  */
-export async function requestPasswordReset(email) {
+export async function requestPasswordReset(rawEmail) {
   try {
-    email = email.toLowerCase().trim();
+    const email = typeof rawEmail === "string" ? rawEmail.trim().toLowerCase() : "";
 
-    // Rate limiting: 3 password reset requests per email per 30 minutes
-    const rateLimitResult = await checkRateLimit(`password-reset:${email}`, 3, 1800000);
-
-    if (!rateLimitResult.success) {
-      // Return generic message for security
-      return { success: true, message: "If an account exists, a reset link has been sent." };
+    if (!email || email.length > MAX_EMAIL_LENGTH || !email.includes("@")) {
+      return { success: false, code: "invalid", message: "Please enter a valid email address." };
     }
 
-    // Check if user exists
+    // Per IP: stops one client from flooding many different addresses with emails.
+    const ipLimit = await checkRateLimit(`password-reset:ip:${getRequestIp()}`, 10, 60 * 60 * 1000);
+    // Per email: 3 requests per 30 minutes for any one address.
+    const emailLimit = await checkRateLimit(`password-reset:${email}`, 3, 30 * 60 * 1000);
+
+    if (!ipLimit.success || !emailLimit.success) {
+      // Same answer as success, so the limit does not reveal whether the account exists.
+      return { success: true, code: "sent", message: GENERIC_REQUEST_MESSAGE };
+    }
+
     const user = await prisma.user.findUnique({
       where: { email },
+      select: { id: true },
     });
 
     if (!user) {
       // Don't reveal if email exists for security
-      return { success: true, message: "If an account exists, a reset link has been sent." };
+      return { success: true, code: "sent", message: GENERIC_REQUEST_MESSAGE };
     }
 
-    // Delete old reset tokens
-    await prisma.passwordResetToken.deleteMany({
-      where: { email },
-    });
-
-    // Generate new reset token
     const token = generateResetToken();
     const expiresAt = new Date(Date.now() + RESET_TOKEN_EXPIRY_HOURS * 60 * 60 * 1000);
 
-    await prisma.passwordResetToken.create({
-      data: {
-        token,
-        email,
-        expiresAt,
-      },
-    });
+    // Replace any older tokens, so only the newest link works.
+    await prisma.$transaction([
+      prisma.passwordResetToken.deleteMany({ where: { email } }),
+      prisma.passwordResetToken.create({
+        data: {
+          token: hashResetToken(token),
+          email,
+          expiresAt,
+        },
+      }),
+    ]);
 
-    // Build reset URL
-    const siteUrl = process.env.NEXTAUTH_URL || "http://localhost:3000";
-    const resetUrl = `${siteUrl}/auth/reset-password?token=${token}`;
+    // The site URL comes from configuration, never from the request's Host header, so a
+    // forged Host cannot make the email point at another site.
+    const resetUrl = `${getSiteUrl()}/auth/reset-password?token=${token}`;
 
-    // Send email
     await sendPasswordResetEmail(email, resetUrl);
 
-    return { success: true, message: "If an account exists, a reset link has been sent." };
+    return { success: true, code: "sent", message: GENERIC_REQUEST_MESSAGE };
   } catch (error) {
     console.error("Password reset request failed:", error);
-    return { success: false, message: "An error occurred. Please try again later." };
+    return { success: false, code: "error", message: "An error occurred. Please try again later." };
   }
 }
 
@@ -76,45 +106,66 @@ export async function requestPasswordReset(email) {
  */
 export async function resetPassword(token, newPassword) {
   try {
-    if (!token || !newPassword) {
+    if (!isWellFormedToken(token) || typeof newPassword !== "string") {
       return { success: false, message: "Invalid request." };
     }
 
-    if (newPassword.length < 8) {
-      return { success: false, message: "Password must be at least 8 characters." };
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      return { success: false, message: `Password must be at least ${MIN_PASSWORD_LENGTH} characters.` };
     }
 
-    // Find and validate reset token
+    if (Buffer.byteLength(newPassword, "utf8") > MAX_PASSWORD_BYTES) {
+      return { success: false, message: `Password must be at most ${MAX_PASSWORD_BYTES} bytes long.` };
+    }
+
+    const ipLimit = await checkRateLimit(`password-reset-submit:ip:${getRequestIp()}`, 10, 15 * 60 * 1000);
+    if (!ipLimit.success) {
+      return { success: false, message: "Too many attempts. Please try again later." };
+    }
+
+    const tokenHash = hashResetToken(token);
     const resetToken = await prisma.passwordResetToken.findUnique({
-      where: { token },
+      where: { token: tokenHash },
+      select: { email: true, expiresAt: true },
     });
 
     if (!resetToken) {
-      return { success: false, message: "Invalid or expired reset link." };
+      return { success: false, message: INVALID_LINK_MESSAGE };
     }
 
-    // Check if token is expired
     if (new Date() > resetToken.expiresAt) {
-      // Delete expired token
-      await prisma.passwordResetToken.delete({
-        where: { token },
-      });
+      await prisma.passwordResetToken.deleteMany({ where: { token: tokenHash } });
       return { success: false, message: "Reset link has expired. Please request a new one." };
     }
 
-    // Hash new password
+    // Hash outside the transaction: bcrypt is slow and the transaction should stay short.
     const hashedPassword = await hash(newPassword, 12);
 
-    // Update user password
-    await prisma.user.update({
-      where: { email: resetToken.email },
-      data: { password: hashedPassword },
+    const consumed = await prisma.$transaction(async (tx) => {
+      // Deleting the token is what claims it: if two requests use the same link at once,
+      // only one of them deletes the row, and the other changes nothing.
+      const { count } = await tx.passwordResetToken.deleteMany({
+        where: { token: tokenHash, expiresAt: { gt: new Date() } },
+      });
+
+      if (count !== 1) {
+        return false;
+      }
+
+      await tx.user.update({
+        where: { email: resetToken.email },
+        data: { password: hashedPassword, updated_at: new Date() },
+      });
+
+      // Any other outstanding links for this account stop working too.
+      await tx.passwordResetToken.deleteMany({ where: { email: resetToken.email } });
+
+      return true;
     });
 
-    // Delete used token
-    await prisma.passwordResetToken.delete({
-      where: { token },
-    });
+    if (!consumed) {
+      return { success: false, message: INVALID_LINK_MESSAGE };
+    }
 
     return { success: true, message: "Password reset successfully. You can now log in." };
   } catch (error) {
@@ -128,12 +179,13 @@ export async function resetPassword(token, newPassword) {
  */
 export async function verifyResetToken(token) {
   try {
-    if (!token) {
+    if (!isWellFormedToken(token)) {
       return { valid: false };
     }
 
     const resetToken = await prisma.passwordResetToken.findUnique({
-      where: { token },
+      where: { token: hashResetToken(token) },
+      select: { expiresAt: true },
     });
 
     if (!resetToken) {
@@ -144,7 +196,8 @@ export async function verifyResetToken(token) {
       return { valid: false, expired: true };
     }
 
-    return { valid: true, email: resetToken.email };
+    // Deliberately does not return the account's email: this is callable by anyone.
+    return { valid: true };
   } catch (error) {
     console.error("Token verification failed:", error);
     return { valid: false };

@@ -39,7 +39,7 @@ export async function POST(request) {
   }
 
   const formData = await request.formData();
-  const result = await createGame({ message: null }, formData, { skipAdminCheck: true });
+  const result = await createGame({ message: null }, formData);
 
   const statusCode = result?.status === "success" ? 200 : 400;
   return Response.json(result, {

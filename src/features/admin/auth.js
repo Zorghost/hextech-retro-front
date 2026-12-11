@@ -1,15 +1,15 @@
 import { auth } from "@/app/auth";
 import { redirect } from "next/navigation";
 
-const DEFAULT_ADMIN_EMAIL_ALLOWLIST = ["admin@admin.com"];
-
 function normalizeEmail(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
+// Optional, comma-separated list of extra admin emails. Without it, only users whose
+// database role is "admin" are admins: there is deliberately no built-in default address.
 function getAdminAllowlist() {
   const fromEnv = process.env.NEXT_ADMIN_EMAILS;
-  if (!fromEnv) return DEFAULT_ADMIN_EMAIL_ALLOWLIST;
+  if (!fromEnv) return [];
 
   return fromEnv
     .split(",")

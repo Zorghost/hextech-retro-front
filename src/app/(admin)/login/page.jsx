@@ -1,13 +1,23 @@
-import { signIn, signOut } from "@/app/auth";
+import { signIn } from "@/app/auth";
 import { redirect } from "next/navigation";
-import { auth } from "@/app/auth";
 import Link from "next/link";
 import Image from "next/image";
 
-function getLoginErrorMessage(error) {
-  const message = typeof error?.message === "string" ? error.message : "";
+// The page only ever shows these fixed messages, chosen by a code in the URL, so a crafted
+// link cannot put arbitrary text on the login page.
+const LOGIN_ERROR_MESSAGES = {
+  invalid: "Invalid admin email or password.",
+  rate_limited: "Too many login attempts. Please wait 15 minutes and try again.",
+  failed: "Login failed. Please try again.",
+};
+
+function getLoginErrorCode(error) {
+  if (error?.code === "rate_limited") {
+    return "rate_limited";
+  }
+
   const type = typeof error?.type === "string" ? error.type : "";
-  const normalizedMessage = message.toLowerCase();
+  const normalizedMessage = typeof error?.message === "string" ? error.message.toLowerCase() : "";
 
   if (
     type === "CredentialsSignin" ||
@@ -15,18 +25,17 @@ function getLoginErrorMessage(error) {
     normalizedMessage.includes("credentialssignin") ||
     normalizedMessage.includes("callbackrouteerror")
   ) {
-    return "Invalid admin email or password.";
+    return "invalid";
   }
 
-  return message || "Login failed";
+  return "failed";
 }
 
 export default async function Page({ searchParams }) {
-  const session = await auth();
-  const errorMessage =
-    typeof searchParams?.error === "string" && searchParams.error.length > 0
-      ? searchParams.error
-      : null;
+  const errorCode = typeof searchParams?.error === "string" ? searchParams.error : "";
+  const errorMessage = Object.hasOwn(LOGIN_ERROR_MESSAGES, errorCode)
+    ? LOGIN_ERROR_MESSAGES[errorCode]
+    : null;
 
   return (
     <section className="bg-dark">
@@ -62,18 +71,21 @@ export default async function Page({ searchParams }) {
                 let email = formData.get("email");
                 let password = formData.get("password");
 
+                let errorCode = null;
+
                 try {
-                  const result = await signIn("credentials", {
+                  await signIn("credentials", {
                     redirect: false,
                     email: email,
                     password: password,
                   });
-
-                  if (result?.error) {
-                    redirect(`/login?error=${encodeURIComponent(getLoginErrorMessage(result))}`);
-                  }
                 } catch (error) {
-                  redirect(`/login?error=${encodeURIComponent(getLoginErrorMessage(error))}`);
+                  errorCode = getLoginErrorCode(error);
+                }
+
+                // redirect() works by throwing, so it must stay outside the try/catch above.
+                if (errorCode) {
+                  redirect(`/login?error=${errorCode}`);
                 }
 
                 redirect("/dashboard");

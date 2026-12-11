@@ -1,8 +1,8 @@
-import { getCategoryMenu } from "@/features/game/queries"
+import { getCachedCategoryMenu } from "@/features/game/queries"
 import SideBarNav from "@/components/SideBarNav"
 
 export default async function SideBar() {
-  const categoryMenu = await getCategoryMenu();
+  const categoryMenu = await getCachedCategoryMenu();
 
   return (
     <aside className="w-64 p-4 hidden lg:flex flex-col">

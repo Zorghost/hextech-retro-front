@@ -2,6 +2,82 @@ const { PrismaClient } = require("@prisma/client");
 const prisma = new PrismaClient();
 const bcrypt = require("bcryptjs");
 
+// Local development only. These credentials are public (they are in this repository), so
+// they are never used when NODE_ENV is "production".
+const DEV_DEFAULT_ADMIN_EMAIL = "admin@admin.com";
+const DEV_DEFAULT_ADMIN_PASSWORD = "password";
+const MIN_PRODUCTION_ADMIN_PASSWORD_LENGTH = 12;
+
+function getSeedAdminCredentials() {
+  const email = (process.env.SEED_ADMIN_EMAIL || "").trim().toLowerCase();
+  const password = process.env.SEED_ADMIN_PASSWORD || "";
+  const isProduction = process.env.NODE_ENV === "production";
+
+  if (email || password) {
+    if (!email || !password) {
+      throw new Error("Set both SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD, or neither.");
+    }
+
+    if (isProduction && password.length < MIN_PRODUCTION_ADMIN_PASSWORD_LENGTH) {
+      throw new Error(
+        `SEED_ADMIN_PASSWORD must be at least ${MIN_PRODUCTION_ADMIN_PASSWORD_LENGTH} characters in production.`,
+      );
+    }
+
+    return { email, password };
+  }
+
+  if (isProduction) {
+    return null;
+  }
+
+  console.warn(
+    `Seeding the local development admin (${DEV_DEFAULT_ADMIN_EMAIL} / ${DEV_DEFAULT_ADMIN_PASSWORD}). ` +
+      "Never run the seed against a production database without SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD.",
+  );
+  return { email: DEV_DEFAULT_ADMIN_EMAIL, password: DEV_DEFAULT_ADMIN_PASSWORD };
+}
+
+// Creates the admin user if it does not exist. An existing user's password is never
+// changed, so re-running the seed (e.g. RUN_PRISMA_SEED=true on every container start)
+// cannot reset a password that was changed after the first seed.
+async function seedAdminUser() {
+  const credentials = getSeedAdminCredentials();
+
+  if (!credentials) {
+    console.warn(
+      "Skipping the admin user: set SEED_ADMIN_EMAIL and SEED_ADMIN_PASSWORD to create one in production.",
+    );
+    return;
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { email: credentials.email },
+    select: { id: true, role: true },
+  });
+
+  if (existing) {
+    if (existing.role !== "admin") {
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { role: "admin" },
+      });
+    }
+    console.log(`Admin user ${credentials.email} already exists; its password was left unchanged.`);
+    return;
+  }
+
+  await prisma.user.create({
+    data: {
+      name: "Admin",
+      email: credentials.email,
+      password: await bcrypt.hash(credentials.password, 12),
+      role: "admin",
+    },
+  });
+  console.log(`Created admin user ${credentials.email}.`);
+}
+
 async function main() {
   const categories = [
     {
@@ -170,23 +246,7 @@ async function main() {
   }
 
 
-  const password = await bcrypt.hash("password", 12);
-  const email = "admin@admin.com"
-
-  const user = await prisma.user.upsert({
-    where: { email: email },
-    update: {
-      name: "Admin",
-      password: password,
-      role: "admin",
-    },
-    create: {
-      name: "Admin",
-      email: email,
-      password: password,
-      role: "admin"
-    }
-  })
+  await seedAdminUser();
 
   // Re-sync SERIAL sequences in case we inserted explicit IDs above.
   // Without this, Postgres may reuse an existing ID and fail with:

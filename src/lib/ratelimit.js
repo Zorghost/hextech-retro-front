@@ -51,6 +51,39 @@ export async function checkRateLimit(identifier, maxRequests = 10, windowMs = 60
 }
 
 /**
+ * Read a limit without counting a request against it.
+ * Use with recordRateLimitHit() to count only some outcomes (e.g. failed logins).
+ */
+export async function peekRateLimit(identifier, maxRequests = 10) {
+  const now = Date.now();
+  const limit = RATE_LIMITS.get(`ratelimit:${identifier}`);
+
+  if (!limit || now >= limit.resetTime) {
+    return { success: true, remaining: maxRequests, resetTime: now };
+  }
+
+  return {
+    success: limit.count < maxRequests,
+    remaining: Math.max(0, maxRequests - limit.count),
+    resetTime: limit.resetTime,
+  };
+}
+
+/**
+ * Count one request against a limit (same counter as checkRateLimit).
+ */
+export async function recordRateLimitHit(identifier, maxRequests = 10, windowMs = 60000) {
+  return checkRateLimit(identifier, maxRequests, windowMs);
+}
+
+/**
+ * Clear a limit, e.g. after a successful login.
+ */
+export async function resetRateLimit(identifier) {
+  RATE_LIMITS.delete(`ratelimit:${identifier}`);
+}
+
+/**
  * Get rate limit headers for response
  */
 export function getRateLimitHeaders(result, maxRequests, includeRetryAfter = false) {
@@ -67,20 +100,48 @@ export function getRateLimitHeaders(result, maxRequests, includeRetryAfter = fal
   return headers;
 }
 
+function getTrustedProxyHops(headers) {
+  const configured = Number.parseInt(process.env.TRUSTED_PROXY_HOPS || "", 10);
+  if (Number.isInteger(configured) && configured > 0) {
+    return configured;
+  }
+
+  // Not configured: Cloud Run's front end appends one entry (the address that connected to
+  // it). Behind Cloudflare that address is a Cloudflare edge, and the visitor's address is
+  // the entry Cloudflare appended just before it.
+  return headers.get("cf-connecting-ip") ? 2 : 1;
+}
+
 /**
  * Extract client identifier (IP address)
- * Works behind proxies and in serverless environments
+ *
+ * Each proxy appends the address it received the request from to X-Forwarded-For, so only
+ * the right-most entries were written by infrastructure we trust. The left-most entries
+ * are whatever the client sent, so using them would let anyone pick their own rate-limit
+ * bucket. TRUSTED_PROXY_HOPS is the number of proxies in front of the app that append an
+ * entry: 1 for Cloud Run alone, 2 behind Cloudflare or a Google external load balancer.
  */
 export function getClientIp(request) {
-  const forwarded = request.headers.get("x-forwarded-for");
+  const headers = request.headers;
+  const forwarded = headers.get("x-forwarded-for");
+
   if (forwarded) {
-    return forwarded.split(",")[0].trim();
+    const entries = forwarded
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+
+    if (entries.length > 0) {
+      const hops = getTrustedProxyHops(headers);
+      return entries[Math.max(0, entries.length - hops)];
+    }
   }
-  const ip = request.headers.get("x-real-ip");
+
+  const ip = headers.get("x-real-ip");
   if (ip) {
-    return ip;
+    return ip.trim();
   }
-  return request.headers.get("cf-connecting-ip") || "unknown";
+  return headers.get("cf-connecting-ip") || "unknown";
 }
 
 /**

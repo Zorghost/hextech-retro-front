@@ -1,13 +1,17 @@
 "use client"
-import { useFormState, useFormStatus } from "react-dom";
-import { createGame, deleteFormAction } from "@/app/(admin)/dashboard/game/(form)/actions"
+import { useFormStatus } from "react-dom";
+import { deleteFormAction } from "@/app/(admin)/dashboard/game/(form)/actions"
 import { PhotoIcon, ArchiveBoxIcon } from "@heroicons/react/24/outline";
 import { getGameThumbnailUrl } from "@/lib/assetUrls";
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 const initialState = { message: null }
-const CHUNK_THRESHOLD_BYTES = 100 * 1024 * 1024;
+// Cloud Run rejects HTTP/1 requests above 32 MiB. The final form request carries the
+// thumbnail (up to 10 MB) plus the ROM when it is not chunked, so ROMs above 16 MB are
+// sent in 8 MB chunks first and every request stays well under the limit.
+const CHUNK_THRESHOLD_BYTES = 16 * 1024 * 1024;
 const CHUNK_SIZE_BYTES = 8 * 1024 * 1024;
 const MAX_TRANSIENT_RETRIES = 3;
 const RETRY_BASE_DELAY_MS = 1000;
@@ -241,23 +245,18 @@ async function uploadLargeGameInChunks(file, setUploadProgress) {
   }
 }
 
-function SubmitButton({ isCreateMode, isUploading, uploadProgress }) {
-  const { pending } = useFormStatus();
-  const buttonPending = isCreateMode ? isUploading : pending;
-
+function SubmitButton({ isUploading, uploadProgress }) {
   let label = "Save";
-  if (isCreateMode && isUploading) {
+  if (isUploading) {
     const progress = Number.isFinite(uploadProgress) ? uploadProgress : 0;
     label = `Uploading... ${progress}%`;
-  } else if (!isCreateMode && pending) {
-    label = "Saving...";
   }
 
   return (
-    <button 
+    <button
       type="submit"
-      disabled={buttonPending}
-      aria-disabled={buttonPending}
+      disabled={isUploading}
+      aria-disabled={isUploading}
       className="w-full text-white bg-yellow-500 font-medium rounded-lg text-sm px-5 py-2.5 text-center">
         {label}
     </button>
@@ -279,21 +278,20 @@ function DeleteButton() {
   )
 }
 export default function GameForm({categories, game}) {
-  const [state, formAction] = useFormState(createGame, initialState);
-  const [clientState, setClientState] = useState(initialState);
+  const router = useRouter();
+  const [currentState, setClientState] = useState(initialState);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const publishedDefault = typeof game?.published === "boolean" ? game.published : false;
   const isCreateMode = !game?.id;
 
-  const currentState = useMemo(() => {
-    return isCreateMode ? clientState : state;
-  }, [isCreateMode, clientState, state]);
-
-  const handleCreateSubmit = async (event) => {
-    if (!isCreateMode || isUploading) return;
-
+  // Create and update both go through /api/admin/games (not a server action), because
+  // server actions reject request bodies above 1 MB, which would block ROM and
+  // thumbnail replacement when editing a game.
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isUploading) return;
+
     setClientState(initialState);
     setUploadProgress(0);
     setIsUploading(true);
@@ -302,21 +300,28 @@ export default function GameForm({categories, game}) {
 
     try {
       const gameFile = formData.get("gameFile");
+      const isChunked = gameFile instanceof File && gameFile.size > CHUNK_THRESHOLD_BYTES;
 
-      if (gameFile instanceof File && gameFile.size > CHUNK_THRESHOLD_BYTES) {
+      if (isChunked) {
         const uploadedGameFileName = await uploadLargeGameInChunks(gameFile, setUploadProgress);
         formData.delete("gameFile");
         formData.set("uploadedGameFileName", uploadedGameFileName);
       }
 
+      // Chunks fill 0-95%; the final form request fills the rest. Without chunks, the
+      // form request carries the files, so it uses the whole bar.
       const result = await uploadFormDataWithProgress("/api/admin/games", formData, (percent) => {
-        const adjusted = 95 + Math.round((percent / 100) * 5);
+        const adjusted = isChunked ? 95 + Math.round((percent / 100) * 5) : percent;
         setUploadProgress(Math.min(99, adjusted));
       });
 
       setClientState(result);
       if (result?.status === "success") {
         setUploadProgress(100);
+        if (!isCreateMode) {
+          // Reload server data so the new thumbnail, ROM name and published state show up.
+          router.refresh();
+        }
       }
     } catch (error) {
       setClientState({
@@ -339,8 +344,7 @@ export default function GameForm({categories, game}) {
       
       <form
         className="flex flex-col lg:flex-row gap-8"
-        action={isCreateMode ? undefined : formAction}
-        onSubmit={isCreateMode ? handleCreateSubmit : undefined}
+        onSubmit={handleSubmit}
       >
 
         <input type="text" id="gameId" name="gameId" className="hidden" defaultValue={game?.id} />
@@ -525,12 +529,11 @@ export default function GameForm({categories, game}) {
           </div>
 
           <SubmitButton
-            isCreateMode={isCreateMode}
             isUploading={isUploading}
             uploadProgress={uploadProgress}
           />
 
-          {isCreateMode && isUploading && (
+          {isUploading && (
             <div className="mt-3">
               <div className="h-2 w-full rounded bg-accent/20 overflow-hidden">
                 <div
