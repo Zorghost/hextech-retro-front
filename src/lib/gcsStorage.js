@@ -77,36 +77,28 @@ export async function deleteGcsObject(key) {
   await getGcsBucket().file(key).delete({ ignoreNotFound: true });
 }
 
-export async function getGcsObject(key) {
+export async function getGcsObjectMetadata(key) {
   const file = getGcsBucket().file(key);
   const [metadata] = await withTimeout(
     file.getMetadata({ timeout: GCS_READ_TIMEOUT_MS }),
     "metadata lookup",
   );
   return {
-    body: file.createReadStream({ timeout: GCS_READ_TIMEOUT_MS }),
     contentType: metadata.contentType,
     contentLength: metadata.size,
   };
 }
 
-export async function getGcsSignedReadUrl(key, expiresInMs = 5 * 60 * 1000) {
+// Streams the object. Only the metadata lookup is time-limited: a large ROM can take
+// longer than GCS_READ_TIMEOUT_MS to transfer, and the download must not be cut off.
+export async function getGcsObject(key) {
   const file = getGcsBucket().file(key);
-  await withTimeout(
-    file.getMetadata({ timeout: GCS_READ_TIMEOUT_MS }),
-    "metadata lookup",
-  );
-
-  const [url] = await withTimeout(
-    file.getSignedUrl({
-      version: "v4",
-      action: "read",
-      expires: Date.now() + expiresInMs,
-    }),
-    "signed URL generation",
-  );
-
-  return url;
+  const metadata = await getGcsObjectMetadata(key);
+  return {
+    body: file.createReadStream(),
+    contentType: metadata.contentType,
+    contentLength: metadata.contentLength,
+  };
 }
 
 export async function getGcsImage(key) {

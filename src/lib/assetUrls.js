@@ -28,20 +28,22 @@ export function getPublicAssetUrl(path) {
 }
 
 export function getRomUrl(filename) {
-  const romSource = (process.env.NEXT_PUBLIC_ROM_SOURCE ?? "").toLowerCase();
-  if (romSource === "proxy") return `/api/assets/rom/${encodeURIComponent(filename)}`;
-
-  const base = process.env.NEXT_PUBLIC_ROM_BASE_URL;
-  if (base) return withAssetVersion(joinUrl(base, encodeURIComponent(filename)));
-  return withAssetVersion(`/${encodeURIComponent(filename)}`);
+  return getRomUrlWithBase(filename, process.env.NEXT_PUBLIC_ROM_BASE_URL);
 }
 
 // Same as getRomUrl, but allows passing a base URL at runtime (e.g. from a Server Component).
 export function getRomUrlWithBase(filename, base) {
+  const proxyUrl = `/api/assets/rom/${encodeURIComponent(filename)}`;
   const romSource = (process.env.NEXT_PUBLIC_ROM_SOURCE ?? "").toLowerCase();
-  if (romSource === "proxy") return `/api/assets/rom/${encodeURIComponent(filename)}`;
+  if (romSource === "proxy") return proxyUrl;
 
   if (base) return withAssetVersion(joinUrl(base, encodeURIComponent(filename)));
+
+  // Uploaded ROMs live in the bucket under rom/, never in public/, so in production
+  // serve them through the same-origin proxy (as thumbnails and category images do).
+  if (process.env.NODE_ENV === "production") return proxyUrl;
+
+  // Local development without object storage: ROMs placed in public/.
   return withAssetVersion(`/${encodeURIComponent(filename)}`);
 }
 
