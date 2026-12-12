@@ -20,11 +20,12 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params, searchParams }) {
   const siteUrl = getSiteUrl();
-  const page = parsePageParam(searchParams?.page);
-  const sort = parseCategorySort(searchParams?.sort);
-  const category = await getCategoryBySlug(params.slug);
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const page = parsePageParam(query.page);
+  const sort = parseCategorySort(query.sort);
+  const category = await getCategoryBySlug(slug);
 
-  const titleBase = category?.title || params.slug;
+  const titleBase = category?.title || slug;
   const title = page > 1 ? `${titleBase} (Page ${page})` : titleBase;
   const countSuffix = category?.title
     ? `Browse browser-playable games from the ${category.title} collection.`
@@ -45,7 +46,7 @@ export async function generateMetadata({ params, searchParams }) {
   // Only the default (A–Z) ordering is indexed; other sorts list the same games, so they
   // point search engines at the plain category URL instead.
   const isDefaultSort = sort === DEFAULT_CATEGORY_SORT;
-  const canonical = `${siteUrl}${buildCategoryHref(params.slug, { page: isDefaultSort ? page : 1 })}`;
+  const canonical = `${siteUrl}${buildCategoryHref(slug, { page: isDefaultSort ? page : 1 })}`;
 
   return {
     title,
@@ -95,20 +96,21 @@ function SortControl({ slug, currentSort }) {
 }
 
 export default async function Page({ params, searchParams }) {
-  const page = parsePageParam(searchParams?.page);
-  const sort = parseCategorySort(searchParams?.sort);
-  const category = await getCategoryBySlug(params.slug);
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const page = parsePageParam(query.page);
+  const sort = parseCategorySort(query.sort);
+  const category = await getCategoryBySlug(slug);
 
   if (!category) {
     notFound();
   }
 
-  const { games, totalPages, totalCount, currentPage } = await getGamesByCategory(params.slug, page, { sort });
+  const { games, totalPages, totalCount, currentPage } = await getGamesByCategory(slug, page, { sort });
 
   // A page past the end (an old link after games were removed, or a typed URL) goes to the
   // last page that exists instead of claiming the category is empty.
   if (currentPage > 1 && currentPage > totalPages) {
-    redirect(buildCategoryHref(params.slug, { page: Math.max(1, totalPages), sort }));
+    redirect(buildCategoryHref(slug, { page: Math.max(1, totalPages), sort }));
   }
 
   const categorySubtitle = category.core
@@ -119,7 +121,7 @@ export default async function Page({ params, searchParams }) {
   const breadcrumbLd = buildBreadcrumbJsonLd([
     { name: "Home", href: "/" },
     { name: "Categories", href: "/category" },
-    { name: category.title, href: buildCategoryHref(params.slug, { page: currentPage }) },
+    { name: category.title, href: buildCategoryHref(slug, { page: currentPage }) },
   ], siteUrl);
 
   return (
@@ -141,7 +143,7 @@ export default async function Page({ params, searchParams }) {
         ) : null}
       </div>
 
-      {totalCount > 1 ? <SortControl slug={params.slug} currentSort={sort} /> : null}
+      {totalCount > 1 ? <SortControl slug={slug} currentSort={sort} /> : null}
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
         {games.length === 0 ? (
@@ -171,7 +173,7 @@ export default async function Page({ params, searchParams }) {
           currentPage={currentPage}
           totalPages={totalPages}
           ariaLabel="Category pagination"
-          getHref={(pageNumber) => buildCategoryHref(params.slug, { page: pageNumber, sort })}
+          getHref={(pageNumber) => buildCategoryHref(slug, { page: pageNumber, sort })}
         />
       )}
     </div>

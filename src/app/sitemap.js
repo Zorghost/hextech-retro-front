@@ -4,7 +4,7 @@ import { getRequestSiteUrl } from "@/lib/requestSiteUrl";
 export const revalidate = 86400; // 24 hours
 
 export default async function sitemap() {
-  const siteUrl = getRequestSiteUrl();
+  const siteUrl = await getRequestSiteUrl();
   const [games, categories] = await Promise.all([
     getPublishedGamesForSitemap(),
     getGameCategories(),

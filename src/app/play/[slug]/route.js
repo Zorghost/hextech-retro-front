@@ -129,7 +129,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 }
 
 export async function GET(_request, { params }) {
-  const slug = typeof params?.slug === "string" ? params.slug : "";
+  const { slug } = await params;
   if (!slug) return notFoundResponse();
 
   const game = await getGameBySlug(slug);

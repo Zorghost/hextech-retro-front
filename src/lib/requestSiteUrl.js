@@ -1,8 +1,8 @@
 import { headers } from "next/headers";
 import { getSiteUrl } from "@/lib/siteUrl";
 
-function buildUrlFromHeaders() {
-  const headerList = headers();
+async function buildUrlFromHeaders() {
+  const headerList = await headers();
   const forwardedHost = headerList.get("x-forwarded-host")?.split(",")[0]?.trim();
   const host = forwardedHost || headerList.get("host");
 
@@ -23,11 +23,11 @@ function buildHostFromUrl(siteUrl) {
   }
 }
 
-export function getRequestSiteUrl() {
-  return buildUrlFromHeaders() || getSiteUrl();
+export async function getRequestSiteUrl() {
+  return (await buildUrlFromHeaders()) || getSiteUrl();
 }
 
-export function getRequestHost() {
-  const siteUrl = getRequestSiteUrl();
+export async function getRequestHost() {
+  const siteUrl = await getRequestSiteUrl();
   return buildHostFromUrl(siteUrl);
 }

@@ -38,8 +38,8 @@ function isWellFormedToken(token) {
   return typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
 }
 
-function getRequestIp() {
-  return getClientIp({ headers: headers() });
+async function getRequestIp() {
+  return getClientIp({ headers: await headers() });
 }
 
 /**
@@ -54,7 +54,7 @@ export async function requestPasswordReset(rawEmail) {
     }
 
     // Per IP: stops one client from flooding many different addresses with emails.
-    const ipLimit = await checkRateLimit(`password-reset:ip:${getRequestIp()}`, 10, 60 * 60 * 1000);
+    const ipLimit = await checkRateLimit(`password-reset:ip:${await getRequestIp()}`, 10, 60 * 60 * 1000);
     // Per email: 3 requests per 30 minutes for any one address.
     const emailLimit = await checkRateLimit(`password-reset:${email}`, 3, 30 * 60 * 1000);
 
@@ -118,7 +118,7 @@ export async function resetPassword(token, newPassword) {
       return { success: false, message: `Password must be at most ${MAX_PASSWORD_BYTES} bytes long.` };
     }
 
-    const ipLimit = await checkRateLimit(`password-reset-submit:ip:${getRequestIp()}`, 10, 15 * 60 * 1000);
+    const ipLimit = await checkRateLimit(`password-reset-submit:ip:${await getRequestIp()}`, 10, 15 * 60 * 1000);
     if (!ipLimit.success) {
       return { success: false, message: "Too many attempts. Please try again later." };
     }

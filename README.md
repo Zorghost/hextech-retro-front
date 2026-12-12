@@ -7,7 +7,7 @@ The website can be used locally or you can store all assets in a Google Cloud St
 
 ### Prerequisites
 
-- Node.js LTS (recommended: Node 20; Node 18 also works). If you are on very new Node versions (e.g. Node 24), dependencies in this repo (Prisma 5 / Next.js 14) may fail to install or may cause `npx` to download incompatible Prisma versions.
+- Node.js 20 or newer (the Docker image uses Node 22). On very new Node versions, dependencies in this repo (Prisma 5 / Next.js 15) may fail to install or may cause `npx` to download incompatible Prisma versions.
 
 ### Environment Variables
 

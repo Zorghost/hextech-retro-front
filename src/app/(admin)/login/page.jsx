@@ -32,7 +32,8 @@ function getLoginErrorCode(error) {
 }
 
 export default async function Page({ searchParams }) {
-  const errorCode = typeof searchParams?.error === "string" ? searchParams.error : "";
+  const { error } = await searchParams;
+  const errorCode = typeof error === "string" ? error : "";
   const errorMessage = Object.hasOwn(LOGIN_ERROR_MESSAGES, errorCode)
     ? LOGIN_ERROR_MESSAGES[errorCode]
     : null;

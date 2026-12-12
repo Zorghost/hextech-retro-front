@@ -17,7 +17,8 @@ function buildNewGamesHref(page) {
 
 export async function generateMetadata({ searchParams }) {
   const siteUrl = getSiteUrl();
-  const page = parsePageParam(searchParams?.page);
+  const { page: pageParam } = await searchParams;
+  const page = parsePageParam(pageParam);
   const canonical = `${siteUrl}${buildNewGamesHref(page)}`;
   const title = page > 1 ? `New games (Page ${page})` : "New games";
   const description = buildMetaDescription(
@@ -41,7 +42,8 @@ export async function generateMetadata({ searchParams }) {
 }
 
 export default async function Page({ searchParams }) {
-  const page = parsePageParam(searchParams?.page);
+  const { page: pageParam } = await searchParams;
+  const page = parsePageParam(pageParam);
   const { games, totalPages, currentPage } = await getLatestPublishedGamesPage(page);
 
   // Past the last page: go to the last one that exists.

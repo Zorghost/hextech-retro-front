@@ -5,7 +5,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import Link from "next/link";
 
 export default async function Page({params}) {
-  const gameId = params.slug;
+  const { slug: gameId } = await params;
   const [gameData, categories] = await Promise.all([
     getGameById(parseInt(gameId)),
     getGameCategories()

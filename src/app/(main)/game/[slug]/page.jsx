@@ -79,7 +79,9 @@ function buildBrokenRomHref(game, canonical, supportEmail) {
 }
 
 export async function generateMetadata({ params }) {
-  if (assetPathPattern.test(params.slug)) {
+  const { slug } = await params;
+
+  if (assetPathPattern.test(slug)) {
     return {
       title: "Not found",
       robots: {
@@ -89,7 +91,7 @@ export async function generateMetadata({ params }) {
     };
   }
 
-  const game = await getGameBySlug(params.slug);
+  const game = await getGameBySlug(slug);
   const siteUrl = getSiteUrl();
   const defaultDescription =
     "Play classic retro games online in your browser with instant launch, platform details, and related classics to try next.";
@@ -149,9 +151,11 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function Page({ params }) {
-  if (assetPathPattern.test(params.slug)) notFound();
+  const { slug } = await params;
 
-  const game = await getGameBySlug(params.slug);
+  if (assetPathPattern.test(slug)) notFound();
+
+  const game = await getGameBySlug(slug);
 
   if (!(await canViewGame(game))) notFound();
 

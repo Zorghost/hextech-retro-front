@@ -26,10 +26,11 @@ function buildDashboardHref({ q, category, published, page }) {
 }
 
 export default async function Page({ searchParams }) {
-  const q = (toSingle(searchParams?.q) ?? "").toString();
-  const category = (toSingle(searchParams?.category) ?? "").toString();
-  const published = (toSingle(searchParams?.published) ?? "").toString();
-  const page = parseInt((toSingle(searchParams?.page) ?? "1").toString(), 10);
+  const query = await searchParams;
+  const q = (toSingle(query.q) ?? "").toString();
+  const category = (toSingle(query.category) ?? "").toString();
+  const published = (toSingle(query.published) ?? "").toString();
+  const page = parseInt((toSingle(query.page) ?? "1").toString(), 10);
   const pageSize = 24;
 
   const [gamesPage, categories, counts] = await Promise.all([

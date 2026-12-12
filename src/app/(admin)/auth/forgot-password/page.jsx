@@ -16,8 +16,9 @@ const STATUS_MESSAGES = {
   error: { error: "An error occurred. Please try again later." },
 };
 
-export default function ForgotPasswordPage({ searchParams }) {
-  const status = typeof searchParams?.status === "string" ? searchParams.status : "";
+export default async function ForgotPasswordPage({ searchParams }) {
+  const { status: rawStatus } = await searchParams;
+  const status = typeof rawStatus === "string" ? rawStatus : "";
   const { message = null, error = null } = Object.hasOwn(STATUS_MESSAGES, status)
     ? STATUS_MESSAGES[status]
     : {};

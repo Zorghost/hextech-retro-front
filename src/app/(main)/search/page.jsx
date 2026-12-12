@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ searchParams }) {
   const siteUrl = getSiteUrl();
-  const rawQuery = searchParams?.q;
+  const { q: rawQuery } = await searchParams;
   const query = typeof rawQuery === "string" ? rawQuery.trim() : "";
   const canonical = query ? `${siteUrl}/search?q=${encodeURIComponent(query)}` : `${siteUrl}/search`;
   const title = query ? `Search results for “${query}”` : "Search";
@@ -112,8 +112,8 @@ function buildSuggestedQueries(query, discoveryData) {
     .slice(0, 6);
 }
 
-export default async function Page(req) {
-  const searchQuery = req.searchParams.q;
+export default async function Page({ searchParams }) {
+  const { q: searchQuery } = await searchParams;
   const safeQuery = typeof searchQuery === "string" ? searchQuery.trim() : "";
   const siteUrl = getSiteUrl();
   const breadcrumbItems = safeQuery
