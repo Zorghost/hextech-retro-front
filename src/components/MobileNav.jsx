@@ -7,6 +7,7 @@ import {
   SparklesIcon,
   Squares2X2Icon,
   MagnifyingGlassIcon,
+  PlayCircleIcon,
   Cog8ToothIcon,
 } from "@heroicons/react/24/outline";
 import { usePathname } from "next/navigation";
@@ -54,6 +55,12 @@ export default function MobileNav({ showDashboard = false }) {
       path: "/search",
       icon: MagnifyingGlassIcon,
       slug: "search",
+    },
+    {
+      name: "Play your own game",
+      path: "/play-your-own",
+      icon: PlayCircleIcon,
+      slug: "play-your-own",
     },
     ...(showDashboard
       ? [

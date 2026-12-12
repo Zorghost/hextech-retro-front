@@ -6,7 +6,7 @@ export const config = {
   // Only run on game pages and their embedded player; opt-in to COOP/COEP headers for
   // threaded EmulatorJS cores. Both documents need them: under COEP, an embedded iframe
   // must also be served with COEP to load.
-  matcher: ["/game/:path*", "/play/:path*"],
+  matcher: ["/game/:path*", "/play/:path*", "/play-your-own/:path*"],
 };
 
 export function middleware() {

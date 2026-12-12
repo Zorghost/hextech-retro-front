@@ -2,7 +2,7 @@ import Image from "next/image"
 import Link from "next/link"
 import Search from "@/components/Search"
 import MobileNav from "@/components/MobileNav"
-import { Cog8ToothIcon } from "@heroicons/react/24/outline"
+import { Cog8ToothIcon, PlayCircleIcon } from "@heroicons/react/24/outline"
 import { getSearchDiscoveryData } from "@/features/game/queries"
 import { auth } from "@/app/auth"
 import { isAdminSession } from "@/features/admin/auth"
@@ -34,7 +34,21 @@ export default async function Header() {
       </Link>
 
       <div className="order-3 w-full md:order-none md:w-auto md:flex-1">
-        <Search {...searchDiscovery} />
+        <div className="flex items-center gap-2 md:mx-auto md:max-w-4xl md:gap-3">
+          <div className="min-w-0 flex-1">
+            <Search {...searchDiscovery} />
+          </div>
+          {/* Icon only on phones, where the search bar needs the room. */}
+          <Link
+            href="/play-your-own"
+            aria-label="Play your own game"
+            title="Play your own game"
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-yellow-400 bg-accent-gradient px-2.5 text-sm font-semibold text-slate-950 transition hover:opacity-90 sm:px-4"
+          >
+            <PlayCircleIcon className="h-5 w-5" aria-hidden="true" />
+            <span className="hidden whitespace-nowrap sm:inline">Play your own game</span>
+          </Link>
+        </div>
       </div>
 
       <nav className="ml-auto flex items-center gap-3 md:gap-6" aria-label="Site">

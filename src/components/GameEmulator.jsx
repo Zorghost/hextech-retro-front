@@ -50,7 +50,10 @@ function detectFullscreenSupport() {
 //
 // recentGame ({ id, slug, title, image, categoryTitle }) is added to the visitor's
 // "Continue playing" history once the emulator is ready. Leave it out to record nothing.
-export default function GameEmulator({ playerSrc, title, hasRom, recentGame = null }) {
+//
+// localGame ({ file, core, name }) is a file from the visitor's device, for "Play your own
+// game". It is handed to the iframe in the browser and never sent to the server.
+export default function GameEmulator({ playerSrc, title, hasRom, recentGame = null, localGame = null }) {
   const [status, setStatus] = useState(hasRom ? "loading" : "error");
   const [errorMessage, setErrorMessage] = useState(hasRom ? "" : MISSING_ROM_MESSAGE);
   const [isMobile, setIsMobile] = useState(false);
@@ -62,7 +65,10 @@ export default function GameEmulator({ playerSrc, title, hasRom, recentGame = nu
   const statusRef = useRef(status);
   const recentGameRef = useRef(recentGame);
 
+  const localGameRef = useRef(localGame);
+
   recentGameRef.current = recentGame;
+  localGameRef.current = localGame;
 
   const clearTimeoutRef = useCallback(() => {
     if (timeoutRef.current) {
@@ -111,7 +117,14 @@ export default function GameEmulator({ playerSrc, title, hasRom, recentGame = nu
       if (event.data?.source !== PLAYER_MESSAGE_SOURCE) return;
       if (statusRef.current !== "loading") return;
 
-      if (event.data.type === "script-loaded") {
+      if (event.data.type === "waiting-for-local-game") {
+        if (!localGameRef.current) return;
+        const { file, core, name } = localGameRef.current;
+        event.source.postMessage(
+          { source: PLAYER_MESSAGE_SOURCE, type: "load-local-game", file, core, name },
+          window.location.origin,
+        );
+      } else if (event.data.type === "script-loaded") {
         startTimeout(EMULATOR_TIMEOUT_MS, TIMEOUT_MESSAGE);
       } else if (event.data.type === "ready") {
         clearTimeoutRef();
